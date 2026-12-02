@@ -181,7 +181,7 @@ function OrderConfirmationContent() {
             asChild
             className="bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-full py-5 text-[11px] tracking-[0.2em] uppercase"
           >
-            <a href={`https://wa.me/919502194263?text=${encodeURIComponent(`Hi! I have a question about my order ${order.id}`)}`} target="_blank" rel="noopener noreferrer">
+            <a href={`https://wa.me/917673903617?text=${encodeURIComponent(`Hi! I have a question about my order ${order.id}`)}`} target="_blank" rel="noopener noreferrer">
               <MessageCircle className="mr-2 h-4 w-4" />
               WhatsApp us
             </a>
@@ -191,7 +191,7 @@ function OrderConfirmationContent() {
             variant="outline"
             className="bg-[#FBF6E9] border-[#2C2416]/15 text-[#2C2416] hover:bg-[#2C2416]/5 rounded-full py-5 text-[11px] tracking-[0.2em] uppercase"
           >
-            <a href="tel:+919502194263">
+            <a href="tel:+917673903617">
               <Phone className="mr-2 h-4 w-4" />
               Call us
             </a>

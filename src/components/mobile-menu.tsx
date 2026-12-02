@@ -12,7 +12,7 @@ import { Menu, X, BookOpen, ShoppingBag, Phone, Mail, Instagram, Heart, Leaf, Tr
 
 const SUBSTACK_URL = "https://yourhairourlab.substack.com/?utm_campaign=profile_chips";
 const INSTAGRAM_URL = "https://www.instagram.com/yourhairourlab/";
-const WHATSAPP_URL = "https://wa.me/919502194263";
+const WHATSAPP_URL = "https://wa.me/917673903617";
 
 export function MobileMenu() {
   const [isOpen, setIsOpen] = useState(false);
@@ -91,11 +91,11 @@ export function MobileMenu() {
               <ul className="space-y-3 text-sm text-[#F4ECD8]/70">
                 <li>
                   <a
-                    href="tel:+919502194263"
+                    href="tel:+917673903617"
                     className="flex items-center gap-2 hover:text-[#F4ECD8] transition-colors"
                   >
                     <Phone className="h-3.5 w-3.5" />
-                    +91 95021 94263
+                    +91 76739 03617
                   </a>
                 </li>
                 <li>

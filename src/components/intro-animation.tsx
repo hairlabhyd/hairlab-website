@@ -6,60 +6,6 @@ import { ShoppingBag, X } from "lucide-react";
 
 const STORAGE_KEY = "hairlab_intro_seen";
 
-interface WalkingProduct {
-  id: string;
-  name: string;
-  image: string;
-  accentFrom: string;
-  accentTo: string;
-  delay: number;
-  message: string;
-  verticalOffset: number;
-}
-
-const walkingProducts: WalkingProduct[] = [
-  {
-    id: "mane",
-    name: "Mane",
-    image: "/products/mane-cutout.png",
-    accentFrom: "#7A8450",
-    accentTo: "#5C6B3A",
-    delay: 0,
-    message: "Hi!",
-    verticalOffset: 0,
-  },
-  {
-    id: "neelam",
-    name: "Neelam",
-    image: "/products/neelam-cutout.png",
-    accentFrom: "#3A4D5C",
-    accentTo: "#1F2E3A",
-    delay: 1.5,
-    message: "Welcome to Hair Lab!",
-    verticalOffset: 40,
-  },
-  {
-    id: "ojas",
-    name: "Ojas",
-    image: "/products/ojas-cutout.png",
-    accentFrom: "#B8860B",
-    accentTo: "#8C6708",
-    delay: 3,
-    message: "Hey!",
-    verticalOffset: 20,
-  },
-  {
-    id: "karu",
-    name: "Kāru",
-    image: "/products/karu-cutout.png",
-    accentFrom: "#8C6F4A",
-    accentTo: "#5C4A2F",
-    delay: 4.5,
-    message: "Welcome!",
-    verticalOffset: 70,
-  },
-];
-
 export function IntroAnimation() {
   const [show, setShow] = useState(false);
   const [fadeOut, setFadeOut] = useState(false);
@@ -123,58 +69,6 @@ export function IntroAnimation() {
         </p>
       </div>
 
-      {/* Walking products at bottom (peripheral vision) */}
-      <div className="absolute bottom-0 left-0 right-0 h-[40%] overflow-hidden z-10">
-        {walkingProducts.map((product, idx) => (
-          <div
-            key={`${product.id}-${idx}`}
-            className="absolute pointer-events-auto"
-            style={{
-              bottom: `calc(20px + ${product.verticalOffset}px)`,
-              left: "-80px",
-              animation: `walkAcross 12s linear ${product.delay}s infinite`,
-            }}
-            onClick={enter}
-          >
-            {/* Product bottle */}
-            <div
-              className="relative w-14 h-20 shadow-2xl cursor-pointer hover:scale-110 transition-transform object-contain"
-              style={{
-                animation: `bobUp 0.5s ease-in-out infinite`,
-              }}
-            >
-              <img
-                src={product.image}
-                alt={product.name}
-                className="w-full h-full object-cover"
-              />
-            </div>
-
-            {/* Speech bubble */}
-            <div
-              className="absolute -top-6 left-1/2 -translate-x-1/2 bg-[#F4ECD8] text-[#2C2416] px-2 py-0.5 rounded-full text-[9px] font-medium whitespace-nowrap shadow-lg border border-[#B8860B]/30"
-              style={{
-                animation: `bobUp 0.5s ease-in-out infinite 0.25s`,
-              }}
-            >
-              {product.message}
-            </div>
-
-            {/* Little legs */}
-            <div className="flex justify-center gap-0.5 mt-0.5">
-              <div
-                className="w-0.5 h-2 bg-[#F4ECD8]/30 rounded-full"
-                style={{ animation: "walkLeg 0.25s ease-in-out infinite" }}
-              />
-              <div
-                className="w-0.5 h-2 bg-[#F4ECD8]/30 rounded-full"
-                style={{ animation: "walkLeg 0.25s ease-in-out infinite 0.12s" }}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
-
       {/* Click to shop button (center-bottom) */}
       <button
         onClick={enter}
@@ -203,18 +97,6 @@ export function IntroAnimation() {
         @keyframes hairlabSlideUp {
           from { opacity: 0; transform: translateY(15px); }
           to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes walkAcross {
-          0% { left: -80px; }
-          100% { left: calc(100% + 50px); }
-        }
-        @keyframes bobUp {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-6px); }
-        }
-        @keyframes walkLeg {
-          0%, 100% { transform: rotate(-20deg); }
-          50% { transform: rotate(20deg); }
         }
         @keyframes fadeInUp {
           from { opacity: 0; transform: translate(-50%, 20px); }

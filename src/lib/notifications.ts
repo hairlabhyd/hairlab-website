@@ -143,7 +143,7 @@ We'll send tracking once it ships.
 Made with intention,
 Sruwa Kesiraju
 HAIR LAB.
-hairlabhyd@gmail.com · +91 95021 94263
+hairlabhyd@gmail.com · +91 76739 03617
 https://hairlab.one`,
     });
 
@@ -162,7 +162,7 @@ async function sendWhatsAppNotification(order: Order): Promise<{ sent: boolean; 
     const twilioSid = process.env.TWILIO_SID;
     const twilioToken = process.env.TWILIO_TOKEN;
     const twilioWhatsAppFrom = process.env.TWILIO_WHATSAPP_FROM; // e.g. "whatsapp:+14155238886"
-    const sruwaWhatsApp = process.env.SRUWA_WHATSAPP; // e.g. "whatsapp:+919502194263"
+    const sruwaWhatsApp = process.env.SRUWA_WHATSAPP; // e.g. "whatsapp:+917673903617"
 
     if (!twilioSid || !twilioToken || !twilioWhatsAppFrom || !sruwaWhatsApp) {
       return { sent: false, error: "Twilio env vars not set" };

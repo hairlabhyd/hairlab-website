@@ -659,7 +659,7 @@ export function CartDrawer() {
                     value={form.customerPhone}
                     onChange={(e) => setForm({ ...form, customerPhone: e.target.value })}
                     className="bg-[#FBF6E9] border-[#2C2416]/15 mt-1"
-                    placeholder="9502194263"
+                    placeholder="7673903617"
                   />
                 </div>
               </div>

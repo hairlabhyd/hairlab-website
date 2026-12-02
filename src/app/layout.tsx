@@ -111,7 +111,7 @@ const structuredData = {
   },
   contactPoint: {
     "@type": "ContactPoint",
-    telephone: "+91-9502194263",
+    telephone: "+91-7673903617",
     email: "hairlabhyd@gmail.com",
     contactType: "customer service",
     availableLanguage: ["en", "hi", "te"],

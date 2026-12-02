@@ -29,10 +29,9 @@ import { AdminModal } from "@/components/admin-modal";
 import { CopyrightTrigger } from "@/components/copyright-trigger";
 import { MobileMenu } from "@/components/mobile-menu";
 import { RitualQuiz } from "@/components/ritual-quiz";
-import { DidYouKnowPopup } from "@/components/did-you-know-popup";
 
 const INSTAGRAM_URL = "https://www.instagram.com/yourhairourlab/";
-const WHATSAPP_URL = "https://wa.me/919502194263";
+const WHATSAPP_URL = "https://wa.me/917673903617";
 const SUBSTACK_URL = "https://yourhairourlab.substack.com/?utm_campaign=profile_chips";
 const EMAIL = "hairlabhyd@gmail.com";
 
@@ -142,7 +141,6 @@ export default function Home() {
       />
       <CartDrawer />
       <AdminModal />
-      <DidYouKnowPopup />
 
       {/* GREEN WALL — announcement bar + nav as one continuous dark green wall */}
       <div className="sticky top-0 z-40 bg-[#1A3D2A] text-[#F4ECD8] shadow-lg shadow-[#1A3D2A]/20">
@@ -865,11 +863,11 @@ export default function Home() {
               </a>
             </Button>
             <a
-              href="tel:+919502194263"
+              href="tel:+917673903617"
               className="text-[12px] tracking-[0.2em] uppercase underline-offset-8 hover:underline inline-flex items-center gap-2"
             >
               <Phone className="h-4 w-4" />
-              +91 95021 94263
+              +91 76739 03617
             </a>
           </div>
 
@@ -976,10 +974,10 @@ export default function Home() {
                 <li className="flex items-start gap-2">
                   <Phone className="h-4 w-4 mt-0.5 flex-shrink-0" />
                   <a
-                    href="tel:+919502194263"
+                    href="tel:+917673903617"
                     className="hover:text-[#F4ECD8] transition-colors"
                   >
-                    +91 95021 94263
+                    +91 76739 03617
                   </a>
                 </li>
                 <li className="flex items-start gap-2">
