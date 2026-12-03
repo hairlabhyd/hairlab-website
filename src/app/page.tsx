@@ -29,6 +29,7 @@ import { AdminModal } from "@/components/admin-modal";
 import { CopyrightTrigger } from "@/components/copyright-trigger";
 import { MobileMenu } from "@/components/mobile-menu";
 import { RitualQuiz } from "@/components/ritual-quiz";
+import { MakingOf } from "@/components/making-of";
 
 const INSTAGRAM_URL = "https://www.instagram.com/yourhairourlab/";
 const WHATSAPP_URL = "https://wa.me/917673903617";
@@ -620,6 +621,9 @@ export default function Home() {
           ))}
         </div>
       </section>
+
+      {/* THE MAKING — how HAIR LAB. products are made */}
+      <MakingOf />
 
       {/* FOUNDER'S VOICE — handwritten-style notes from Sruwa */}
       <section className="bg-[#1A3D2A] py-20 sm:py-28">
