@@ -5,6 +5,7 @@ import { z } from "zod";
 const SendOtpSchema = z.object({
   email: z.string().email(),
   name: z.string().optional(),
+  phone: z.string().optional(),
 });
 
 async function sendOtpEmail(email: string, name: string, code: string) {
@@ -88,6 +89,59 @@ Sruwa Kesiraju · HAIR LAB.
   }
 }
 
+// Send OTP via SMS (Twilio) — formatted so Android/iOS auto-fill the code.
+// Android reads the regex \b(\d{6})\b OR "code: 123456" / "<#> 123456" pattern.
+// iOS reads the format "<#> Your code is 123456\n@hairlab.one #123456 123456".
+async function sendOtpSms(phoneRaw: string, code: string): Promise<{ sent: boolean; error?: string }> {
+  try {
+    const twilioSid = process.env.TWILIO_SID;
+    const twilioToken = process.env.TWILIO_TOKEN;
+    const twilioSmsFrom = process.env.TWILIO_SMS_FROM; // e.g. "+1xxxxxxxxxx" — a Twilio SMS-capable number
+
+    if (!twilioSid || !twilioToken || !twilioSmsFrom) {
+      return { sent: false, error: "SMS not configured (missing TWILIO_SMS_FROM)" };
+    }
+
+    // Normalize to E.164 (+91XXXXXXXXXX for India)
+    let phone = phoneRaw.replace(/\D/g, "");
+    if (phone.length === 10) phone = `91${phone}`;          // assume India
+    if (!phone.startsWith("+")) phone = `+${phone}`;
+
+    // SMS body — works for both Android auto-fill (the trailing `#code` hash
+    // triggers Google SMS Retriever / User Consent API) and iOS auto-fill
+    // (the leading `<#>` is Apple's OTP autofill signal).
+    const body = `<#> Your HAIR LAB. code is ${code}. Do not share it.\n@hairlab.one #${code}`;
+
+    const auth = Buffer.from(`${twilioSid}:${twilioToken}`).toString("base64");
+    const res = await fetch(
+      `https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${auth}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          From: twilioSmsFrom,
+          To: phone,
+          Body: body,
+        }).toString(),
+      }
+    );
+
+    if (!res.ok) {
+      const errText = await res.text();
+      console.error("📱 OTP SMS failed:", res.status, errText);
+      return { sent: false, error: `Twilio ${res.status}` };
+    }
+
+    return { sent: true };
+  } catch (e: any) {
+    console.error("📱 OTP SMS error:", e.message);
+    return { sent: false, error: e.message };
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -99,7 +153,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { email, name } = parsed.data;
+    const { email, name, phone } = parsed.data;
 
     // Create OTP (throws if user is in cooldown period)
     let code: string;
@@ -116,17 +170,29 @@ export async function POST(req: NextRequest) {
     // Send email
     const emailResult = await sendOtpEmail(email, name || "Customer", code);
 
-    if (!emailResult.sent) {
+    // Send SMS (non-blocking — if SMS fails, email still went out)
+    let smsResult: { sent: boolean; error?: string } | null = null;
+    if (phone && phone.replace(/\D/g, "").length >= 10) {
+      smsResult = await sendOtpSms(phone, code);
+    }
+
+    if (!emailResult.sent && (!smsResult || !smsResult.sent)) {
       return NextResponse.json(
-        { error: "Could not send OTP email. Please try again." },
+        { error: "Could not send OTP. Please check your email/phone and try again." },
         { status: 500 }
       );
     }
 
+    const channels = [
+      emailResult.sent ? "email" : null,
+      smsResult?.sent ? "SMS" : null,
+    ].filter(Boolean);
+
     return NextResponse.json({
       success: true,
-      message: `OTP sent to ${email}`,
+      message: `OTP sent via ${channels.join(" + ")}`,
       expiresIn: "10 minutes",
+      smsSent: smsResult?.sent ?? false,
     });
   } catch (e: any) {
     console.error("❌ /api/auth/send-otp error:", e);

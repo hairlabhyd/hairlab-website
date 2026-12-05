@@ -118,6 +118,7 @@ export function CartDrawer() {
         body: JSON.stringify({
           email: form.customerEmail,
           name: form.customerName,
+          phone: form.customerPhone || undefined,
         }),
       });
 
@@ -126,9 +127,14 @@ export function CartDrawer() {
         throw new Error(err.error || "Could not send OTP");
       }
 
+      const data = await res.json().catch(() => ({}));
       setOtpStep("sent");
       setOtpResendTimer(60);
-      toast.success("OTP sent to your email 🍃");
+      if (data.smsSent) {
+        toast.success("OTP sent to your email + phone 🍃");
+      } else {
+        toast.success("OTP sent to your email 🍃");
+      }
     } catch (e: any) {
       toast.error(e.message || "Could not send OTP");
     } finally {
@@ -332,17 +338,22 @@ export function CartDrawer() {
         description: "Handcrafted hair care ritual",
         image: "/hairlab-logo-green.png",
         order_id: orderData.razorpayOrderId,
-        prefill: {
-          name: form.customerName,
-          email: form.customerEmail,
-          contact: form.customerPhone,
-        },
+        // IMPORTANT: do NOT pass `contact` or `email` in prefill.
+        // Pre-filling contact/email triggers Razorpay's "Magic" / "QuickBuy"
+        // saved-payment screen (the "VPN/QuickHome" error customers were
+        // seeing for a month). With an empty prefill, Razorpay shows the
+        // normal standard checkout where the customer types their own
+        // UPI / card / netbanking details fresh.
+        prefill: {},
         notes: {
           shipping_address: form.shippingAddress,
           shipping_city: form.shippingCity,
           shipping_pincode: form.shippingPincode,
           shipping_state: form.shippingState,
           order_id: orderData.orderId,
+          customer_name: form.customerName,
+          customer_email: form.customerEmail,
+          customer_phone: form.customerPhone,
         },
         theme: { color: "#1A3D2A" },
         // No redirect / no callback_url — we use the in-page handler so the
@@ -770,13 +781,16 @@ export function CartDrawer() {
                 {otpStep === "sent" && (
                   <div className="space-y-3">
                     <p className="text-[11px] text-[#2C2416]/60 leading-relaxed">
-                      We sent a 6-digit code to <strong>{form.customerEmail}</strong>.
-                      Check your inbox (and spam folder).
+                      We sent a 6-digit code to <strong>{form.customerEmail}</strong>
+                      {form.customerPhone ? <> and <strong>+91 {form.customerPhone}</strong></> : null}.
+                      Check your inbox / SMS (and spam folder).
                     </p>
                     <div className="flex gap-2">
                       <Input
                         type="text"
                         inputMode="numeric"
+                        autoComplete="one-time-code"
+                        autoCapitalize="characters"
                         maxLength={6}
                         value={otpCode}
                         onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
