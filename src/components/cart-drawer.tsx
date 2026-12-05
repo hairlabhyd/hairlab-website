@@ -39,7 +39,7 @@ export function CartDrawer() {
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [processing, setProcessing] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"online" | "cod">("online");
+  const [paymentMethod, setPaymentMethod] = useState<"online" | "cod" | "upi">("upi");
   const [showShippingInfo, setShowShippingInfo] = useState(false);
   const [showCodInfo, setShowCodInfo] = useState(false);
   const [otpStep, setOtpStep] = useState<"idle" | "sent" | "verified">("idle");
@@ -47,6 +47,7 @@ export function CartDrawer() {
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [preCreatedOrder, setPreCreatedOrder] = useState<any>(null);
+  const [upiOrder, setUpiOrder] = useState<any>(null);
   const [otpResendTimer, setOtpResendTimer] = useState(0);
   const router = useRouter();
   const [form, setForm] = useState({
@@ -94,7 +95,7 @@ export function CartDrawer() {
     if (paymentMethod === "online" && otpStep === "verified" && !preCreatedOrder && form.customerName && form.customerEmail) {
       preCreateOrder();
     }
-    if (paymentMethod === "cod") {
+    if (paymentMethod === "cod" || paymentMethod === "upi") {
       setPreCreatedOrder(null);
     }
      
@@ -285,6 +286,36 @@ export function CartDrawer() {
           router.push(`/order-confirmation?id=${orderId}`);
         } else {
           toast.error("Could not confirm order. Please contact us.");
+        }
+        return;
+      }
+
+      // Manual UPI order — show the UPI payment screen, do NOT call Razorpay.
+      // Customer pays externally (GPay/PhonePe/Paytm), then we mark order as
+      // "pending confirmation" — founder confirms on receiving the money.
+      if (orderData.upi) {
+        const verifyRes = await fetch("/api/checkout/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: orderData.orderId,
+            razorpayOrderId: null,
+            razorpayPaymentId: null,
+            razorpaySignature: null,
+            paymentMethod: "upi",
+          }),
+        });
+
+        if (verifyRes.ok) {
+          setUpiOrder({
+            orderId: orderData.orderId,
+            upiId: orderData.upiId,
+            upiPayee: orderData.upiPayee,
+            amount: orderData.amount,
+          });
+          toast.success("Order placed! Pay via UPI to confirm.");
+        } else {
+          toast.error("Could not place order. Please try again.");
         }
         return;
       }
@@ -851,7 +882,25 @@ export function CartDrawer() {
                 </Label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("upi")}
+                  className={`p-3 rounded-sm border-2 text-left transition-all ${
+                    paymentMethod === "upi"
+                      ? "border-[#1A3D2A] bg-[#1A3D2A]/5"
+                      : "border-[#2C2416]/10 bg-[#FBF6E9]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-[#2C2416]">UPI Direct</span>
+                    <span className="text-[10px] text-[#5C6B3A]">
+                      {isFreeShipping ? "FREE ship" : "₹59 ship"}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[#2C2416]/60 mt-1">GPay · PhonePe · Paytm</p>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("online")}
@@ -862,12 +911,12 @@ export function CartDrawer() {
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#2C2416]">Online</span>
+                    <span className="text-xs font-medium text-[#2C2416]">Card</span>
                     <span className="text-[10px] text-[#5C6B3A]">
                       {isFreeShipping ? "FREE ship" : "₹59 ship"}
                     </span>
                   </div>
-                  <p className="text-[10px] text-[#2C2416]/60 mt-1">UPI · Card · Net Banking</p>
+                  <p className="text-[10px] text-[#2C2416]/60 mt-1">Via Razorpay</p>
                 </button>
 
                 <button
@@ -885,10 +934,15 @@ export function CartDrawer() {
                       +₹30 extra
                     </span>
                   </div>
-                  <p className="text-[10px] text-[#2C2416]/60 mt-1">Pay when it arrives</p>
+                  <p className="text-[10px] text-[#2C2416]/60 mt-1">Pay on arrival</p>
                 </button>
               </div>
 
+              {paymentMethod === "upi" && (
+                <p className="text-[10px] text-[#2C2416]/50 mt-2 leading-relaxed italic">
+                  Pay directly to our UPI ID. No payment gateway — works every time. Send money, we ship same day.
+                </p>
+              )}
               {paymentMethod === "cod" && (
                 <p className="text-[10px] text-[#2C2416]/50 mt-2 leading-relaxed italic">
                   COD adds ₹30 to your shipping cost. Tap &ldquo;why ₹30?&rdquo; in the summary to see why.
@@ -1116,6 +1170,94 @@ export function CartDrawer() {
           </div>
         </SheetContent>
       </Sheet>
+
+      {/* UPI PAYMENT OVERLAY — shown after a UPI order is placed.
+          Customer pays externally (GPay/PhonePe/Paytm) and we wait for
+          founder confirmation. This is the fallback that bypasses
+          Razorpay completely so orders NEVER fail. */}
+      {upiOrder && (
+        <div className="fixed inset-0 z-[200] bg-[#1A3D2A] flex flex-col items-center justify-center p-6 overflow-y-auto">
+          <div className="bg-[#F4ECD8] rounded-lg max-w-md w-full p-6 sm:p-8 my-auto">
+            <div className="text-center mb-5">
+              <div className="inline-flex items-center gap-2 text-[#5C6B3A] mb-2">
+                <span className="text-[10px] tracking-[0.3em] uppercase">Order Placed</span>
+              </div>
+              <h2 className="font-[family-name:var(--font-playfair)] text-2xl text-[#1A3D2A] mb-1">
+                Pay via UPI to confirm
+              </h2>
+              <p className="text-[11px] text-[#2C2416]/60">
+                Order #{upiOrder.orderId.split("_").pop()}
+              </p>
+            </div>
+
+            <div className="bg-white rounded-md p-4 mb-4 border border-[#1A3D2A]/10">
+              <p className="text-[10px] tracking-[0.2em] uppercase text-[#2C2416]/50 mb-1">
+                Amount to pay
+              </p>
+              <p className="font-[family-name:var(--font-playfair)] text-3xl text-[#1A3D2A]">
+                ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")}
+              </p>
+            </div>
+
+            <div className="bg-white rounded-md p-4 mb-4 border border-[#1A3D2A]/10">
+              <p className="text-[10px] tracking-[0.2em] uppercase text-[#2C2416]/50 mb-1">
+                Our UPI ID
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-base text-[#1A3D2A] font-semibold break-all">
+                  {upiOrder.upiId}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (navigator.clipboard) {
+                      navigator.clipboard.writeText(upiOrder.upiId);
+                      toast.success("UPI ID copied!");
+                    }
+                  }}
+                  className="flex-shrink-0 px-3 py-1.5 text-[10px] tracking-[0.15em] uppercase bg-[#1A3D2A] text-[#F4ECD8] rounded-sm hover:bg-[#2C2416] transition-colors"
+                >
+                  Copy
+                </button>
+              </div>
+              <p className="text-[10px] text-[#2C2416]/50 mt-1">
+                {upiOrder.upiPayee}
+              </p>
+            </div>
+
+            {/* UPI deep-link button — opens GPay/PhonePe/Paytm with amount + payee pre-filled */}
+            <a
+              href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
+              className="block w-full text-center bg-[#1A3D2A] text-[#F4ECD8] py-3.5 rounded-sm text-xs tracking-[0.2em] uppercase mb-2 hover:bg-[#2C2416] transition-colors"
+            >
+              Open UPI App & Pay
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                const orderId = upiOrder.orderId;
+                setUpiOrder(null);
+                clear();
+                closeCart();
+                setCheckoutOpen(false);
+                setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
+                setOtpStep("idle");
+                setOtpCode("");
+                setPaymentMethod("upi");
+                router.push(`/order-confirmation?id=${orderId}`);
+              }}
+              className="block w-full text-center border border-[#1A3D2A]/30 text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase hover:bg-[#1A3D2A]/5 transition-colors"
+            >
+              I&apos;ve Paid — View Order
+            </button>
+
+            <p className="text-[10px] text-[#2C2416]/50 mt-4 leading-relaxed text-center">
+              After paying, we&apos;ll confirm your payment and ship same day. For help, WhatsApp <strong>+91 76739 03617</strong>.
+            </p>
+          </div>
+        </div>
+      )}
     </>
   );
 }

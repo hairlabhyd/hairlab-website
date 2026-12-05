@@ -11,7 +11,7 @@ const CheckoutSchema = z.object({
   shippingCity: z.string().min(2),
   shippingPincode: z.string().min(6),
   shippingState: z.string().min(2),
-  paymentMethod: z.enum(["online", "cod"]).default("online"),
+  paymentMethod: z.enum(["online", "cod", "upi"]).default("online"),
   items: z.array(
     z.object({
       id: z.string(),
@@ -114,6 +114,24 @@ export async function POST(req: NextRequest) {
         codFee,
         currency: "INR",
         cod: true,
+        key: null,
+      });
+    }
+
+    // Manual UPI — customer pays directly to our UPI ID, no Razorpay involved.
+    // Bypasses Magic/QuickBuy completely. Founder confirms payment manually.
+    if (data.paymentMethod === "upi") {
+      return NextResponse.json({
+        orderId: order.id,
+        razorpayOrderId: null,
+        amount: totalAmount,
+        itemsTotal,
+        shipping,
+        codFee: 0,
+        currency: "INR",
+        upi: true,
+        upiId: process.env.HAIRLAB_UPI_ID || "hairlabhyd@okaxis",
+        upiPayee: "HAIR LAB.",
         key: null,
       });
     }

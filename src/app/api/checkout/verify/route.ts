@@ -8,7 +8,7 @@ const VerifySchema = z.object({
   razorpayOrderId: z.string().nullable(),
   razorpayPaymentId: z.string().nullable(),
   razorpaySignature: z.string().nullable(),
-  paymentMethod: z.enum(["online", "cod"]).default("online"),
+  paymentMethod: z.enum(["online", "cod", "upi"]).default("online"),
 });
 
 // GET handler — for Razorpay redirect callback
@@ -112,6 +112,31 @@ export async function POST(req: NextRequest) {
         status: "CONFIRMED",
         cod: true,
         message: "Order confirmed. Pay on delivery.",
+        notifications: notifResults,
+      });
+    }
+
+    // Manual UPI orders — mark as PENDING_CONFIRMATION.
+    // Customer has been shown the UPI ID and asked to pay externally.
+    // Founder confirms manually after checking their UPI app for the credit.
+    if (data.paymentMethod === "upi") {
+      const updated = updateOrder(data.orderId, {
+        razorpayOrderId: null,
+        razorpayPaymentId: null,
+        razorpaySignature: null,
+        status: "PENDING_CONFIRMATION",
+        paymentMethod: "upi",
+      });
+
+      const notifResults = await sendOrderNotifications(updated || internalOrder);
+      console.log("📱 UPI order notifications:", notifResults);
+
+      return NextResponse.json({
+        success: true,
+        orderId: data.orderId,
+        status: "PENDING_CONFIRMATION",
+        upi: true,
+        message: "Order placed. Awaiting UPI payment confirmation.",
         notifications: notifResults,
       });
     }
