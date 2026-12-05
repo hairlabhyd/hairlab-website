@@ -47,7 +47,6 @@ export function CartDrawer() {
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [preCreatedOrder, setPreCreatedOrder] = useState<any>(null);
-  const razorpayInstance = useRef<any>(null);
   const [otpResendTimer, setOtpResendTimer] = useState(0);
   const router = useRouter();
   const [form, setForm] = useState({
@@ -173,7 +172,9 @@ export function CartDrawer() {
     }
   }
 
-  // Pre-create order AND pre-initialize Razorpay instance (fixes ALL mobile popup issues)
+  // Pre-create order (so checkout feels instant when customer taps Pay).
+  // We NO LONGER pre-initialize the Razorpay instance — it caused stale
+  // state issues on mobile. The instance is created fresh on Pay tap.
   async function preCreateOrder() {
     try {
       const res = await fetch("/api/checkout/create-order", {
@@ -185,83 +186,6 @@ export function CartDrawer() {
         const data = await res.json();
         setPreCreatedOrder(data);
         console.log("✓ Order pre-created:", data.orderId);
-
-        // Also pre-load Razorpay script + create instance (so tap = instant open)
-        if (data.razorpayOrderId && !data.demo && !data.cod) {
-          try {
-            await loadRazorpayScript();
-            razorpayInstance.current = new (window as any).Razorpay({
-              key: data.key,
-              amount: data.amount,
-              currency: data.currency,
-              name: "HAIR LAB.",
-              description: "Handcrafted hair care ritual",
-              image: "/hairlab-logo-green.png",
-              order_id: data.razorpayOrderId,
-              prefill: {
-                name: form.customerName,
-                email: form.customerEmail,
-                contact: form.customerPhone,
-              },
-              notes: {
-                shipping_address: form.shippingAddress,
-                shipping_city: form.shippingCity,
-                shipping_pincode: form.shippingPincode,
-                shipping_state: form.shippingState,
-              },
-              theme: { color: "#1A3D2A" },
-              redirect: true,
-              callback_url: `https://www.hairlab.one/api/checkout/verify?order_id=${data.orderId}&razorpay_order_id=${data.razorpayOrderId}`,
-              handler: async function (response: any) {
-                try {
-                  const verifyRes = await fetch("/api/checkout/verify", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      orderId: data.orderId,
-                      razorpayOrderId: response.razorpay_order_id,
-                      razorpayPaymentId: response.razorpay_payment_id,
-                      razorpaySignature: response.razorpay_signature,
-                      paymentMethod: "online",
-                    }),
-                  });
-
-                  if (verifyRes.ok) {
-                    toast.success("Payment successful! Redirecting...");
-                    clear();
-                    closeCart();
-                    setCheckoutOpen(false);
-                    setForm({
-                      customerName: "",
-                      customerEmail: "",
-                      customerPhone: "",
-                      shippingAddress: "",
-                      shippingCity: "",
-                      shippingPincode: "",
-                      shippingState: "",
-                    });
-                    setOtpStep("idle");
-                    setOtpCode("");
-                    router.push(`/order-confirmation?id=${data.orderId}`);
-                  } else {
-                    toast.error("Payment verification failed. Please contact us.");
-                  }
-                } catch (e) {
-                  toast.error("Verification error. Please contact us.");
-                }
-              },
-              modal: {
-                ondismiss: function () {
-                  toast.info("Payment popup closed. Your cart is saved.");
-                  setProcessing(false);
-                },
-              },
-            });
-            console.log("✓ Razorpay instance pre-initialized");
-          } catch (e) {
-            console.error("Pre-init Razorpay failed:", e);
-          }
-        }
       }
     } catch (e) {
       console.error("Pre-create order failed:", e);
@@ -387,13 +311,98 @@ export function CartDrawer() {
         return;
       }
 
-      // REAL Razorpay — direct URL redirect (no SDK, no popup, no Quick Buy)
-      // Razorpay's hosted checkout page — works on ALL devices
-      const callbackUrl = `https://www.hairlab.one/api/checkout/verify?order_id=${orderData.orderId}`;
-      const cancelUrl = `https://www.hairlab.one?payment=cancelled`;
-      const checkoutUrl = `https://api.razorpay.com/v1/checkout/embedded?order_id=${orderData.razorpayOrderId}&key_id=${orderData.key}&amount=${orderData.amount}&currency=INR&name=HAIR+LAB.&description=Handcrafted+hair+care+ritual&prefill[name]=${encodeURIComponent(form.customerName)}&prefill[email]=${encodeURIComponent(form.customerEmail)}&prefill[contact]=${form.customerPhone}&theme[color]=%231A3D2A&callback_url=${encodeURIComponent(callbackUrl)}&cancel_url=${encodeURIComponent(cancelUrl)}`;
-      
-      window.location.href = checkoutUrl;
+      // REAL Razorpay — standard checkout modal.
+      // We load the SDK fresh, create the instance fresh, and call .open().
+      // This is Razorpay's officially supported flow and works on every
+      // mobile browser (Chrome, Safari, in-app browsers).
+      try {
+        await loadRazorpayScript();
+      } catch (e: any) {
+        throw new Error(
+          e.message ||
+            "Could not load Razorpay. Please check your internet and try again."
+        );
+      }
+
+      const rzp = new (window as any).Razorpay({
+        key: orderData.key,
+        amount: orderData.amount,
+        currency: orderData.currency,
+        name: "HAIR LAB.",
+        description: "Handcrafted hair care ritual",
+        image: "/hairlab-logo-green.png",
+        order_id: orderData.razorpayOrderId,
+        prefill: {
+          name: form.customerName,
+          email: form.customerEmail,
+          contact: form.customerPhone,
+        },
+        notes: {
+          shipping_address: form.shippingAddress,
+          shipping_city: form.shippingCity,
+          shipping_pincode: form.shippingPincode,
+          shipping_state: form.shippingState,
+          order_id: orderData.orderId,
+        },
+        theme: { color: "#1A3D2A" },
+        // No redirect / no callback_url — we use the in-page handler so the
+        // customer never leaves the site. The modal closes itself.
+        handler: async function (response: any) {
+          try {
+            const verifyRes = await fetch("/api/checkout/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                orderId: orderData.orderId,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+                paymentMethod: "online",
+              }),
+            });
+
+            if (verifyRes.ok) {
+              toast.success("Payment successful! Redirecting...");
+              const orderId = orderData.orderId;
+              clear();
+              closeCart();
+              setCheckoutOpen(false);
+              setForm({
+                customerName: "",
+                customerEmail: "",
+                customerPhone: "",
+                shippingAddress: "",
+                shippingCity: "",
+                shippingPincode: "",
+                shippingState: "",
+              });
+              setOtpStep("idle");
+              setOtpCode("");
+              router.push(`/order-confirmation?id=${orderId}`);
+            } else {
+              toast.error(
+                "Payment verification failed. Please contact us on WhatsApp."
+              );
+            }
+          } catch (e) {
+            toast.error("Verification error. Please contact us on WhatsApp.");
+          }
+        },
+        modal: {
+          ondismiss: function () {
+            toast.info("Payment closed. Your cart is saved — try again anytime.");
+            setProcessing(false);
+          },
+        },
+      });
+
+      rzp.on("payment.failed", function (resp: any) {
+        const reason = resp?.error?.description || "Payment failed. Please retry.";
+        toast.error(reason);
+        setProcessing(false);
+      });
+
+      rzp.open();
       return;
     } catch (e: any) {
       console.error(e);
