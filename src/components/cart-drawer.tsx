@@ -16,7 +16,6 @@ import {
 import { useCart } from "@/lib/cart";
 import { Minus, Plus, ShoppingBag, Trash2, X, Loader2, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { UpiPaymentOverlay } from "@/components/upi-payment-overlay";
 
 function formatPrice(paise: number) {
   return `₹${(paise / 100).toFixed(0)}`;
@@ -291,9 +290,10 @@ export function CartDrawer() {
         return;
       }
 
-      // Manual UPI order — show the UPI payment screen, do NOT call Razorpay.
-      // Customer pays externally (GPay/PhonePe/Paytm), then we mark order as
-      // "pending confirmation" — founder confirms on receiving the money.
+      // Manual UPI order — fire the UPI deep link INSTANTLY (no overlay screen).
+      // Customer's UPI app opens with amount + payee pre-filled. We mark the
+      // order PENDING_CONFIRMATION and show an inline "I've Paid" button on
+      // the cart itself so the customer can finish without an extra screen.
       if (orderData.upi) {
         const verifyRes = await fetch("/api/checkout/verify", {
           method: "POST",
@@ -314,7 +314,13 @@ export function CartDrawer() {
             upiPayee: orderData.upiPayee,
             amount: orderData.amount,
           });
-          toast.success("Order placed! Pay via UPI to confirm.");
+          toast.success("Opening your UPI app…");
+
+          // Build the deep link and fire it — opens GPay/PhonePe/Paytm with
+          // amount + payee + note pre-filled. Customer just confirms in-app.
+          const amountRupees = Math.round(orderData.amount / 100);
+          const upiString = `upi://pay?pa=${encodeURIComponent(orderData.upiId)}&pn=${encodeURIComponent(orderData.upiPayee)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + orderData.orderId.split("_").pop())}`;
+          window.location.href = upiString;
         } else {
           toast.error("Could not place order. Please try again.");
         }
@@ -1172,26 +1178,58 @@ export function CartDrawer() {
         </SheetContent>
       </Sheet>
 
-      {/* UPI PAYMENT OVERLAY — shown after a UPI order is placed.
-          Big scannable QR code is the primary element. Customer scans with
-          any UPI app (GPay/PhonePe/Paytm) → amount + payee auto-fill → pay.
-          Two taps total. Bypasses Razorpay completely. */}
+      {/* UPI "I've Paid" banner — appears on top of the cart after the deep
+          link fires. No full-screen overlay. Customer pays in their UPI app,
+          comes back, taps "I've Paid" — done. Minimal friction. */}
       {upiOrder && (
-        <UpiPaymentOverlay
-          order={upiOrder}
-          onPaid={() => {
-            const orderId = upiOrder.orderId;
-            setUpiOrder(null);
-            clear();
-            closeCart();
-            setCheckoutOpen(false);
-            setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
-            setOtpStep("idle");
-            setOtpCode("");
-            setPaymentMethod("upi");
-            router.push(`/order-confirmation?id=${orderId}`);
-          }}
-        />
+        <div className="fixed inset-x-0 bottom-0 z-[200] p-3 sm:p-4">
+          <div className="bg-[#1A3D2A] text-[#F4ECD8] rounded-lg max-w-md mx-auto p-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div>
+                <p className="text-[9px] tracking-[0.25em] uppercase text-[#B8860B] mb-0.5">
+                  Paying ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")} via UPI
+                </p>
+                <p className="text-[11px] leading-relaxed text-[#F4ECD8]/80">
+                  Your UPI app should have opened. Pay, then tap below.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUpiOrder(null)}
+                className="flex-shrink-0 text-[#F4ECD8]/50 hover:text-[#F4ECD8] text-lg leading-none"
+                aria-label="Dismiss"
+              >
+                ×
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <a
+                href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
+                className="flex-1 text-center border border-[#F4ECD8]/30 text-[#F4ECD8] py-3 rounded-sm text-[10px] tracking-[0.15em] uppercase hover:bg-[#F4ECD8]/10 transition-colors"
+              >
+                Re-open UPI
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  const orderId = upiOrder.orderId;
+                  setUpiOrder(null);
+                  clear();
+                  closeCart();
+                  setCheckoutOpen(false);
+                  setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
+                  setOtpStep("idle");
+                  setOtpCode("");
+                  setPaymentMethod("upi");
+                  router.push(`/order-confirmation?id=${orderId}`);
+                }}
+                className="flex-[2] text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
+              >
+                I&apos;ve Paid — View Order
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </>
   );
