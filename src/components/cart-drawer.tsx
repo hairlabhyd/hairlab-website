@@ -39,14 +39,13 @@ export function CartDrawer() {
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [processing, setProcessing] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"online" | "cod" | "upi">("upi");
+  const [paymentMethod, setPaymentMethod] = useState<"upi" | "cod">("upi");
   const [showShippingInfo, setShowShippingInfo] = useState(false);
   const [showCodInfo, setShowCodInfo] = useState(false);
   const [otpStep, setOtpStep] = useState<"idle" | "sent" | "verified">("idle");
   const [otpCode, setOtpCode] = useState("");
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
-  const [preCreatedOrder, setPreCreatedOrder] = useState<any>(null);
   const [upiOrder, setUpiOrder] = useState<any>(null);
   const [otpResendTimer, setOtpResendTimer] = useState(0);
   const router = useRouter();
@@ -85,21 +84,9 @@ export function CartDrawer() {
     if (otpStep !== "idle" && form.customerEmail) {
       setOtpStep("idle");
       setOtpCode("");
-      setPreCreatedOrder(null);
     }
      
   }, [form.customerEmail]);
-
-  // Pre-create order when switching to online payment (if OTP verified)
-  useEffect(() => {
-    if (paymentMethod === "online" && otpStep === "verified" && !preCreatedOrder && form.customerName && form.customerEmail) {
-      preCreateOrder();
-    }
-    if (paymentMethod === "cod" || paymentMethod === "upi") {
-      setPreCreatedOrder(null);
-    }
-     
-  }, [paymentMethod, otpStep]);
 
   async function sendOtp() {
     if (!form.customerEmail) {
@@ -167,35 +154,10 @@ export function CartDrawer() {
 
       setOtpStep("verified");
       toast.success("Email verified! You can place your order now.");
-      
-      // Pre-create order in background (fixes mobile popup blocking)
-      if (paymentMethod === "online") {
-        preCreateOrder();
-      }
     } catch (e: any) {
       toast.error(e.message || "Verification failed");
     } finally {
       setOtpVerifying(false);
-    }
-  }
-
-  // Pre-create order (so checkout feels instant when customer taps Pay).
-  // We NO LONGER pre-initialize the Razorpay instance — it caused stale
-  // state issues on mobile. The instance is created fresh on Pay tap.
-  async function preCreateOrder() {
-    try {
-      const res = await fetch("/api/checkout/create-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, items, paymentMethod }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPreCreatedOrder(data);
-        console.log("✓ Order pre-created:", data.orderId);
-      }
-    } catch (e) {
-      console.error("Pre-create order failed:", e);
     }
   }
 
@@ -232,32 +194,29 @@ export function CartDrawer() {
     setProcessing(true);
 
     try {
-      let orderData = preCreatedOrder;
+      const createRes = await fetch("/api/checkout/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, items, paymentMethod }),
+      });
 
-      if (!orderData) {
-        const createRes = await fetch("/api/checkout/create-order", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...form, items, paymentMethod }),
-        });
-
-        if (!createRes.ok) {
-          let errMsg = "Failed to create order";
-          try {
-            const err = await createRes.json();
-            errMsg = err.error || errMsg;
-            if (err.message) errMsg += ` (${err.message})`;
-          } catch (parseErr) {
-            errMsg = "Server returned non-JSON response (status " + createRes.status + ")";
-          }
-          throw new Error(errMsg);
-        }
-
+      if (!createRes.ok) {
+        let errMsg = "Failed to create order";
         try {
-          orderData = await createRes.json();
+          const err = await createRes.json();
+          errMsg = err.error || errMsg;
+          if (err.message) errMsg += ` (${err.message})`;
         } catch (parseErr) {
-          throw new Error("Invalid response from server. Please try again.");
+          errMsg = "Server returned non-JSON response (status " + createRes.status + ")";
         }
+        throw new Error(errMsg);
+      }
+
+      let orderData;
+      try {
+        orderData = await createRes.json();
+      } catch (parseErr) {
+        throw new Error("Invalid response from server. Please try again.");
       }
 
       // COD order
@@ -327,166 +286,14 @@ export function CartDrawer() {
         return;
       }
 
-      // Demo mode
-      if (orderData.demo) {
-        const verifyRes = await fetch("/api/checkout/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            orderId: orderData.orderId,
-            razorpayOrderId: orderData.razorpayOrderId,
-            razorpayPaymentId: `demo_pay_${Date.now()}`,
-            razorpaySignature: "demo_signature",
-            paymentMethod: "online",
-          }),
-        });
-
-        if (verifyRes.ok) {
-          toast.success("Order placed! Redirecting...");
-          const orderId = orderData.orderId;
-          clear();
-          closeCart();
-          setCheckoutOpen(false);
-          setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
-          setOtpStep("idle");
-          setOtpCode("");
-          router.push(`/order-confirmation?id=${orderId}`);
-        }
-        return;
-      }
-
-      // REAL Razorpay — standard checkout modal.
-      // We load the SDK fresh, create the instance fresh, and call .open().
-      // This is Razorpay's officially supported flow and works on every
-      // mobile browser (Chrome, Safari, in-app browsers).
-      try {
-        await loadRazorpayScript();
-      } catch (e: any) {
-        throw new Error(
-          e.message ||
-            "Could not load Razorpay. Please check your internet and try again."
-        );
-      }
-
-      const rzp = new (window as any).Razorpay({
-        key: orderData.key,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        name: "HAIR LAB.",
-        description: "Handcrafted hair care ritual",
-        image: "/hairlab-logo-green.png",
-        order_id: orderData.razorpayOrderId,
-        // IMPORTANT: do NOT pass `contact` or `email` in prefill.
-        // Pre-filling contact/email triggers Razorpay's "Magic" / "QuickBuy"
-        // saved-payment screen (the "VPN/QuickHome" error customers were
-        // seeing for a month). With an empty prefill, Razorpay shows the
-        // normal standard checkout where the customer types their own
-        // UPI / card / netbanking details fresh.
-        prefill: {},
-        notes: {
-          shipping_address: form.shippingAddress,
-          shipping_city: form.shippingCity,
-          shipping_pincode: form.shippingPincode,
-          shipping_state: form.shippingState,
-          order_id: orderData.orderId,
-          customer_name: form.customerName,
-          customer_email: form.customerEmail,
-          customer_phone: form.customerPhone,
-        },
-        theme: { color: "#1A3D2A" },
-        // No redirect / no callback_url — we use the in-page handler so the
-        // customer never leaves the site. The modal closes itself.
-        handler: async function (response: any) {
-          try {
-            const verifyRes = await fetch("/api/checkout/verify", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                orderId: orderData.orderId,
-                razorpayOrderId: response.razorpay_order_id,
-                razorpayPaymentId: response.razorpay_payment_id,
-                razorpaySignature: response.razorpay_signature,
-                paymentMethod: "online",
-              }),
-            });
-
-            if (verifyRes.ok) {
-              toast.success("Payment successful! Redirecting...");
-              const orderId = orderData.orderId;
-              clear();
-              closeCart();
-              setCheckoutOpen(false);
-              setForm({
-                customerName: "",
-                customerEmail: "",
-                customerPhone: "",
-                shippingAddress: "",
-                shippingCity: "",
-                shippingPincode: "",
-                shippingState: "",
-              });
-              setOtpStep("idle");
-              setOtpCode("");
-              router.push(`/order-confirmation?id=${orderId}`);
-            } else {
-              toast.error(
-                "Payment verification failed. Please contact us on WhatsApp."
-              );
-            }
-          } catch (e) {
-            toast.error("Verification error. Please contact us on WhatsApp.");
-          }
-        },
-        modal: {
-          ondismiss: function () {
-            toast.info("Payment closed. Your cart is saved — try again anytime.");
-            setProcessing(false);
-          },
-        },
-      });
-
-      rzp.on("payment.failed", function (resp: any) {
-        const reason = resp?.error?.description || "Payment failed. Please retry.";
-        toast.error(reason);
-        setProcessing(false);
-      });
-
-      rzp.open();
-      return;
+      // Fallback — neither COD nor UPI (shouldn't happen, but be safe).
+      toast.error("Could not process this payment method. Please choose UPI or COD.");
     } catch (e: any) {
       console.error(e);
       toast.error(e.message || "Something went wrong");
     } finally {
       setProcessing(false);
     }
-  }
-
-  function loadRazorpayScript() {
-    return new Promise<void>((resolve, reject) => {
-      if ((window as any).Razorpay) {
-        resolve();
-        return;
-      }
-      const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
-      script.async = true;
-      script.onload = () => {
-        if ((window as any).Razorpay) {
-          resolve();
-        } else {
-          reject(new Error("Razorpay loaded but not available"));
-        }
-      };
-      script.onerror = () => reject(new Error("Could not load Razorpay. Check your internet connection."));
-      document.head.appendChild(script);
-      
-      // Timeout after 10 seconds
-      setTimeout(() => {
-        if (!(window as any).Razorpay) {
-          reject(new Error("Razorpay script timed out. Please try again."));
-        }
-      }, 10000);
-    });
   }
 
   return (
@@ -640,7 +447,7 @@ export function CartDrawer() {
                 </Button>
                 <p className="text-[10px] text-center text-[#2C2416]/50 flex items-center justify-center gap-1">
                   <Lock className="h-3 w-3" />
-                  Secure checkout via Razorpay · UPI, Card, COD
+                  Secure UPI · Cash on Delivery
                 </p>
               </div>
             </>
@@ -889,7 +696,7 @@ export function CartDrawer() {
                 </Label>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("upi")}
@@ -906,24 +713,6 @@ export function CartDrawer() {
                     </span>
                   </div>
                   <p className="text-[10px] text-[#2C2416]/60 mt-1">GPay · PhonePe · Paytm</p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("online")}
-                  className={`p-3 rounded-sm border-2 text-left transition-all ${
-                    paymentMethod === "online"
-                      ? "border-[#1A3D2A] bg-[#1A3D2A]/5"
-                      : "border-[#2C2416]/10 bg-[#FBF6E9]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#2C2416]">Card</span>
-                    <span className="text-[10px] text-[#5C6B3A]">
-                      {isFreeShipping ? "FREE ship" : "₹59 ship"}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-[#2C2416]/60 mt-1">Via Razorpay</p>
                 </button>
 
                 <button
@@ -1172,7 +961,7 @@ export function CartDrawer() {
                 ? "🔒 Verify your email first to place the order"
                 : paymentMethod === "cod"
                 ? "📦 Pay when delivered · 5-10 day delivery"
-                : "🔒 256-bit encrypted · UPI · Cards · Net Banking"}
+                : "⚡ Instant UPI · 5-10 day delivery"}
             </p>
           </div>
         </SheetContent>
