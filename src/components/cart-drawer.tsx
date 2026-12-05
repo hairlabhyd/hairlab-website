@@ -16,6 +16,7 @@ import {
 import { useCart } from "@/lib/cart";
 import { Minus, Plus, ShoppingBag, Trash2, X, Loader2, Lock } from "lucide-react";
 import { toast } from "sonner";
+import { UpiPaymentOverlay } from "@/components/upi-payment-overlay";
 
 function formatPrice(paise: number) {
   return `₹${(paise / 100).toFixed(0)}`;
@@ -1172,91 +1173,25 @@ export function CartDrawer() {
       </Sheet>
 
       {/* UPI PAYMENT OVERLAY — shown after a UPI order is placed.
-          Customer pays externally (GPay/PhonePe/Paytm) and we wait for
-          founder confirmation. This is the fallback that bypasses
-          Razorpay completely so orders NEVER fail. */}
+          Big scannable QR code is the primary element. Customer scans with
+          any UPI app (GPay/PhonePe/Paytm) → amount + payee auto-fill → pay.
+          Two taps total. Bypasses Razorpay completely. */}
       {upiOrder && (
-        <div className="fixed inset-0 z-[200] bg-[#1A3D2A] flex flex-col items-center justify-center p-6 overflow-y-auto">
-          <div className="bg-[#F4ECD8] rounded-lg max-w-md w-full p-6 sm:p-8 my-auto">
-            <div className="text-center mb-5">
-              <div className="inline-flex items-center gap-2 text-[#5C6B3A] mb-2">
-                <span className="text-[10px] tracking-[0.3em] uppercase">Order Placed</span>
-              </div>
-              <h2 className="font-[family-name:var(--font-playfair)] text-2xl text-[#1A3D2A] mb-1">
-                Pay via UPI to confirm
-              </h2>
-              <p className="text-[11px] text-[#2C2416]/60">
-                Order #{upiOrder.orderId.split("_").pop()}
-              </p>
-            </div>
-
-            <div className="bg-white rounded-md p-4 mb-4 border border-[#1A3D2A]/10">
-              <p className="text-[10px] tracking-[0.2em] uppercase text-[#2C2416]/50 mb-1">
-                Amount to pay
-              </p>
-              <p className="font-[family-name:var(--font-playfair)] text-3xl text-[#1A3D2A]">
-                ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")}
-              </p>
-            </div>
-
-            <div className="bg-white rounded-md p-4 mb-4 border border-[#1A3D2A]/10">
-              <p className="text-[10px] tracking-[0.2em] uppercase text-[#2C2416]/50 mb-1">
-                Our UPI ID
-              </p>
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-mono text-base text-[#1A3D2A] font-semibold break-all">
-                  {upiOrder.upiId}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (navigator.clipboard) {
-                      navigator.clipboard.writeText(upiOrder.upiId);
-                      toast.success("UPI ID copied!");
-                    }
-                  }}
-                  className="flex-shrink-0 px-3 py-1.5 text-[10px] tracking-[0.15em] uppercase bg-[#1A3D2A] text-[#F4ECD8] rounded-sm hover:bg-[#2C2416] transition-colors"
-                >
-                  Copy
-                </button>
-              </div>
-              <p className="text-[10px] text-[#2C2416]/50 mt-1">
-                {upiOrder.upiPayee}
-              </p>
-            </div>
-
-            {/* UPI deep-link button — opens GPay/PhonePe/Paytm with amount + payee pre-filled */}
-            <a
-              href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
-              className="block w-full text-center bg-[#1A3D2A] text-[#F4ECD8] py-3.5 rounded-sm text-xs tracking-[0.2em] uppercase mb-2 hover:bg-[#2C2416] transition-colors"
-            >
-              Open UPI App & Pay
-            </a>
-
-            <button
-              type="button"
-              onClick={() => {
-                const orderId = upiOrder.orderId;
-                setUpiOrder(null);
-                clear();
-                closeCart();
-                setCheckoutOpen(false);
-                setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
-                setOtpStep("idle");
-                setOtpCode("");
-                setPaymentMethod("upi");
-                router.push(`/order-confirmation?id=${orderId}`);
-              }}
-              className="block w-full text-center border border-[#1A3D2A]/30 text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase hover:bg-[#1A3D2A]/5 transition-colors"
-            >
-              I&apos;ve Paid — View Order
-            </button>
-
-            <p className="text-[10px] text-[#2C2416]/50 mt-4 leading-relaxed text-center">
-              After paying, we&apos;ll confirm your payment and ship same day. For help, WhatsApp <strong>+91 76739 03617</strong>.
-            </p>
-          </div>
-        </div>
+        <UpiPaymentOverlay
+          order={upiOrder}
+          onPaid={() => {
+            const orderId = upiOrder.orderId;
+            setUpiOrder(null);
+            clear();
+            closeCart();
+            setCheckoutOpen(false);
+            setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
+            setOtpStep("idle");
+            setOtpCode("");
+            setPaymentMethod("upi");
+            router.push(`/order-confirmation?id=${orderId}`);
+          }}
+        />
       )}
     </>
   );
