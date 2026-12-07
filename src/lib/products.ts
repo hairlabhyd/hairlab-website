@@ -109,29 +109,6 @@ export const products: Product[] = [
       "Plastic-free",
     ],
   },
-  {
-    id: "resham",
-    slug: "resham",
-    name: "Resham",
-    subtitle: "Everyday Night Oil",
-    description:
-      "A weightless, everyday night oil designed to seal the lengths, block humidity, and tame flyaways. Formulated with premium Hemisqualane and a touch of botanical wax to give you that glassy, sleek finish without the grease. Apply 2–3 drops to the ends of your hair every night before bed. Wash out on your regular hair wash day.",
-    price: 49900,
-    volume: "30 ml",
-    image: "/products/resham-packaging.png",
-    tagline: "Silk, for your ends",
-    nights: null,
-    accentFrom: "#B85D43",
-    accentTo: "#9F4B33",
-    ingredients: [
-      "Hemisqualane",
-      "Caprylic/Capric Triglyceride",
-      "Saffron-Infused Jojoba Oil",
-      "Candelilla Wax",
-      "Patchouli Essential Oil",
-      "Tocopherol",
-    ],
-  },
 ];
 
 // Helper to find a product by ID (for cart operations)

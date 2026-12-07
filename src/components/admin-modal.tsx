@@ -62,7 +62,7 @@ export function AdminModal() {
     description: "",
     price: 0,
     volume: "",
-    image: "/products/resham-packaging.png",
+    image: "/products/mane.jpg",
     tagline: "" as string,
     nights: null as number | null,
     accentFrom: "#B8553C",
@@ -415,7 +415,7 @@ export function AdminModal() {
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className="bg-[#FBF6E9] border-[#2C2416]/15 mt-1"
-                  placeholder="e.g., Resham"
+                  placeholder="e.g., Mane"
                 />
               </div>
 

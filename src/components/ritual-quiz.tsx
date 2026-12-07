@@ -60,7 +60,7 @@ const questions: Question[] = [
 
 const archetypes = {
   mane: {
-    name: "The Resham Ritual Keeper",
+    name: "The Mane Ritual Keeper",
     ritual: "Sunday evenings are yours. Two minutes, scalp to ends. Slow, intentional, patient.",
     product: "Mane",
     description: "You believe hair has memory. You'd rather it remember care.",
