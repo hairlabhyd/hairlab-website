@@ -998,7 +998,7 @@ export function CartDrawer() {
             {/* UTR input — 12-digit transaction reference. Required to confirm. */}
             <div className="mb-3">
               <label className="block text-[9px] tracking-[0.2em] uppercase text-[#F4ECD8]/60 mb-1">
-                UTR / Transaction ID <span className="text-[#B8860B]">*</span>
+                UTR / Transaction ID <span className="text-[#F4ECD8]/40 normal-case tracking-normal">(optional)</span>
               </label>
               <input
                 type="text"
@@ -1009,7 +1009,7 @@ export function CartDrawer() {
                 className="w-full bg-white text-[#1A3D2A] px-3 py-2.5 rounded-sm text-sm font-mono tracking-wide placeholder:text-[#2C2416]/40 focus:outline-none focus:ring-2 focus:ring-[#B8860B]"
               />
               <p className="text-[9px] text-[#F4ECD8]/50 mt-1 leading-snug">
-                Find it in your UPI app → transaction → &ldquo;UPI Ref No.&rdquo; or &ldquo;UTR&rdquo;
+                Optional — helps us verify faster. Find it in your UPI app → transaction → &ldquo;UPI Ref No.&rdquo;
               </p>
             </div>
 
@@ -1022,23 +1022,25 @@ export function CartDrawer() {
               </a>
               <button
                 type="button"
-                disabled={utrNumber.length < 8}
                 onClick={() => {
                   const orderId = upiOrder.orderId;
-                  // Send the UTR to the verify API so it's stored on the order
-                  // and included in the founder's Telegram notification.
-                  fetch("/api/checkout/verify", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      orderId,
-                      razorpayOrderId: null,
-                      razorpayPaymentId: null,
-                      razorpaySignature: null,
-                      paymentMethod: "upi",
-                      utr: utrNumber,
-                    }),
-                  }).catch(() => {/* already verified once; this just records UTR */});
+                  // Send the UTR (if entered) to the verify API so it's stored
+                  // on the order and included in the founder's notification.
+                  // UTR is OPTIONAL — customer can tap "I've Paid" without it.
+                  if (utrNumber) {
+                    fetch("/api/checkout/verify", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        orderId,
+                        razorpayOrderId: null,
+                        razorpayPaymentId: null,
+                        razorpaySignature: null,
+                        paymentMethod: "upi",
+                        utr: utrNumber,
+                      }),
+                    }).catch(() => {/* already verified once; this just records UTR */});
+                  }
                   setUpiOrder(null);
                   setUtrNumber("");
                   clear();
@@ -1050,11 +1052,7 @@ export function CartDrawer() {
                   setPaymentMethod("upi");
                   router.push(`/order-confirmation?id=${orderId}`);
                 }}
-                className={`flex-[2] text-center py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium transition-colors ${
-                  utrNumber.length >= 8
-                    ? "bg-[#F4ECD8] text-[#1A3D2A] hover:bg-white"
-                    : "bg-[#F4ECD8]/30 text-[#F4ECD8]/40 cursor-not-allowed"
-                }`}
+                className="flex-[2] text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
               >
                 I&apos;ve Paid — View Order
               </button>
