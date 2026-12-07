@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { email } = parsed.data;
-    const verified = isOtpVerified(email);
+    const verified = await isOtpVerified(email);
 
     return NextResponse.json({
       verified,

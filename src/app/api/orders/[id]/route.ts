@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const order = getOrder(id);
+    const order = await getOrder(id);
 
     if (!order) {
       return NextResponse.json(

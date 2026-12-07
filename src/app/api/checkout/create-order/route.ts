@@ -78,8 +78,8 @@ export async function POST(req: NextRequest) {
 
     const totalAmount = itemsTotal + shipping + codFee;
 
-    // Create order in memory
-    const order = createOrder({
+    // Create order in DB
+    const order = await createOrder({
       customerName: data.customerName,
       customerEmail: data.customerEmail,
       customerPhone: data.customerPhone,
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Update order with totals
-    updateOrder(order.id, {
+    await updateOrder(order.id, {
       amount: totalAmount,
       shipping,
       codFee,

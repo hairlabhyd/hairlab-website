@@ -1,8 +1,10 @@
-// Simple in-memory order storage (no database needed)
-// Orders are kept in memory during the request lifecycle
-// In production, you'd want to add email notifications or a webhook to save these
+// Orders backed by the database (Prisma Order model).
+// Previously in-memory Map — broke on Vercel serverless (each instance had
+// its own Map, so create-order on instance A then verify on instance B
+// failed with "order not found"). DB storage fixes this.
 
-import { products } from "@/lib/products";
+import { getDb } from "./db";
+import { products as staticProducts } from "./products";
 
 export interface OrderItem {
   id: string;
@@ -28,8 +30,6 @@ export interface Order {
   shipping: number;
   codFee: number;
   paymentMethod: "online" | "cod" | "upi";
-  // UTR = transaction reference for manual UPI payments. Customer enters it
-  // after paying in their UPI app. Founder uses it to verify before shipping.
   utr?: string;
   currency: string;
   status: "CREATED" | "PAID" | "FAILED" | "PENDING_CONFIRMATION" | "CONFIRMED";
@@ -37,12 +37,7 @@ export interface Order {
   items: OrderItem[];
 }
 
-// In-memory store (per-instance, NOT persistent across deployments)
-// This is intentional - we want orders to work without database setup
-// For production: replace with email/SMS notification or save to a real DB
-const orders = new Map<string, Order>();
-
-export function createOrder(data: {
+export async function createOrder(data: {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
@@ -52,51 +47,99 @@ export function createOrder(data: {
   shippingState: string;
   items: OrderItem[];
   paymentMethod?: "online" | "cod" | "upi";
-}): Order {
-  const id = `order_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}): Promise<Order> {
+  const db = await getDb();
   const itemsTotal = data.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
-  const order: Order = {
-    id,
-    razorpayOrderId: null,
-    razorpayPaymentId: null,
-    razorpaySignature: null,
-    customerName: data.customerName,
-    customerEmail: data.customerEmail,
-    customerPhone: data.customerPhone,
-    shippingAddress: data.shippingAddress,
-    shippingCity: data.shippingCity,
-    shippingPincode: data.shippingPincode,
-    shippingState: data.shippingState,
-    amount: itemsTotal,
-    itemsTotal,
-    shipping: 0,
-    codFee: 0,
-    paymentMethod: data.paymentMethod || "online",
-    currency: "INR",
-    status: "CREATED",
-    createdAt: new Date().toISOString(),
-    items: data.items,
-  };
+  const created = await db.order.create({
+    data: {
+      customerName: data.customerName,
+      customerEmail: data.customerEmail,
+      customerPhone: data.customerPhone,
+      shippingAddress: data.shippingAddress,
+      shippingCity: data.shippingCity,
+      shippingPincode: data.shippingPincode,
+      shippingState: data.shippingState,
+      amount: itemsTotal,
+      itemsTotal,
+      shipping: 0,
+      codFee: 0,
+      paymentMethod: data.paymentMethod || "online",
+      status: "CREATED",
+      items: {
+        create: data.items.map((i) => ({
+          productId: i.id,
+          name: i.name,
+          price: i.price,
+          quantity: i.quantity,
+        })),
+      },
+    },
+    include: { items: true },
+  });
 
-  orders.set(id, order);
-  console.log(`📦 Order created: ${id} for ${data.customerName} - ₹${(itemsTotal / 100).toFixed(0)}`);
-  return order;
+  console.log(`📦 Order created: ${created.id} for ${data.customerName} - ₹${(itemsTotal / 100).toFixed(0)}`);
+
+  return toOrder(created);
 }
 
-export function updateOrder(
+export async function updateOrder(
   id: string,
   updates: Partial<Order>
-): Order | undefined {
-  const order = orders.get(id);
+): Promise<Order | undefined> {
+  const db = await getDb();
+  try {
+    const { items, id: _id, createdAt, ...scalarUpdates } = updates as any;
+    const updated = await db.order.update({
+      where: { id },
+      data: scalarUpdates,
+      include: { items: true },
+    });
+    return toOrder(updated);
+  } catch (e: any) {
+    return undefined;
+  }
+}
+
+export async function getOrder(id: string): Promise<Order | undefined> {
+  const db = await getDb();
+  const order = await db.order.findUnique({
+    where: { id },
+    include: { items: true },
+  });
   if (!order) return undefined;
-  const updated = { ...order, ...updates };
-  orders.set(id, updated);
-  return updated;
+  return toOrder(order);
 }
 
-export function getOrder(id: string): Order | undefined {
-  return orders.get(id);
+function toOrder(row: any): Order {
+  return {
+    id: row.id,
+    razorpayOrderId: row.razorpayOrderId,
+    razorpayPaymentId: row.razorpayPaymentId,
+    razorpaySignature: row.razorpaySignature,
+    customerName: row.customerName,
+    customerEmail: row.customerEmail,
+    customerPhone: row.customerPhone,
+    shippingAddress: row.shippingAddress,
+    shippingCity: row.shippingCity,
+    shippingPincode: row.shippingPincode,
+    shippingState: row.shippingState,
+    amount: row.amount,
+    itemsTotal: row.itemsTotal ?? 0,
+    shipping: row.shipping ?? 0,
+    codFee: row.codFee ?? 0,
+    paymentMethod: (row.paymentMethod as "online" | "cod" | "upi") || "online",
+    utr: row.utr ?? undefined,
+    currency: row.currency || "INR",
+    status: (row.status as Order["status"]) || "CREATED",
+    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
+    items: (row.items || []).map((i: any) => ({
+      id: i.id,
+      name: i.name,
+      price: i.price,
+      quantity: i.quantity,
+    })),
+  };
 }
 
-export { products };
+export { staticProducts as products };

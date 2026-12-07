@@ -49,6 +49,7 @@ export function CartDrawer() {
   const [upiOrder, setUpiOrder] = useState<any>(null);
   const [utrNumber, setUtrNumber] = useState("");
   const [otpResendTimer, setOtpResendTimer] = useState(0);
+  const [otpError, setOtpError] = useState("");
   const router = useRouter();
   const [form, setForm] = useState({
     customerName: "",
@@ -107,25 +108,21 @@ export function CartDrawer() {
         body: JSON.stringify({
           email: form.customerEmail,
           name: form.customerName,
-          phone: form.customerPhone || undefined,
         }),
       });
 
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         throw new Error(err.error || "Could not send OTP");
       }
 
-      const data = await res.json().catch(() => ({}));
       setOtpStep("sent");
       setOtpResendTimer(60);
-      if (data.smsSent) {
-        toast.success("OTP sent to your email + phone 🍃");
-      } else {
-        toast.success("OTP sent to your email 🍃");
-      }
+      setOtpError("");
+      toast.success("OTP sent to your email 🍃 Check inbox + spam folder.");
     } catch (e: any) {
       toast.error(e.message || "Could not send OTP");
+      setOtpError(e.message || "Could not send OTP. Try again.");
     } finally {
       setOtpSending(false);
     }
@@ -133,7 +130,7 @@ export function CartDrawer() {
 
   async function verifyOtp() {
     if (!otpCode || otpCode.length !== 6) {
-      toast.error("Enter the 6-digit code");
+      toast.error("Enter the 6-digit code from your email");
       return;
     }
 
@@ -149,14 +146,17 @@ export function CartDrawer() {
       });
 
       if (!res.ok) {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         throw new Error(err.error || "Verification failed");
       }
 
       setOtpStep("verified");
+      setOtpError("");
       toast.success("Email verified! You can place your order now.");
     } catch (e: any) {
-      toast.error(e.message || "Verification failed");
+      const msg = e.message || "Verification failed";
+      setOtpError(msg);
+      toast.error(msg);
     } finally {
       setOtpVerifying(false);
     }
@@ -627,10 +627,15 @@ export function CartDrawer() {
                 {otpStep === "sent" && (
                   <div className="space-y-3">
                     <p className="text-[11px] text-[#2C2416]/60 leading-relaxed">
-                      We sent a 6-digit code to <strong>{form.customerEmail}</strong>
-                      {form.customerPhone ? <> and <strong>+91 {form.customerPhone}</strong></> : null}.
-                      Check your inbox / SMS (and spam folder).
+                      We sent a 6-digit code to <strong>{form.customerEmail}</strong>.
+                      Check your inbox (and spam folder).
                     </p>
+                    {otpError && (
+                      <div className="bg-[#B8553C]/10 border border-[#B8553C]/30 rounded-sm p-2.5 flex items-start gap-2">
+                        <span className="text-[#B8553C] text-xs leading-tight">⚠️</span>
+                        <p className="text-[11px] text-[#B8553C] leading-snug flex-1">{otpError}</p>
+                      </div>
+                    )}
                     <div className="flex gap-2">
                       <Input
                         type="text"
@@ -639,7 +644,7 @@ export function CartDrawer() {
                         autoCapitalize="characters"
                         maxLength={6}
                         value={otpCode}
-                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ""))}
+                        onChange={(e) => { setOtpCode(e.target.value.replace(/\D/g, "")); setOtpError(""); }}
                         className="bg-[#FBF6E9] border-[#2C2416]/15 flex-1 text-center text-lg tracking-[0.4em] font-mono"
                         placeholder="000000"
                         autoFocus
@@ -660,8 +665,12 @@ export function CartDrawer() {
                         disabled={otpResendTimer > 0 || otpSending}
                         className="text-[#B8553C] hover:text-[#8C3A24] underline underline-offset-2 disabled:opacity-40 disabled:no-underline"
                       >
-                        {otpResendTimer > 0
+                        {otpSending
+                          ? "Sending..."
+                          : otpResendTimer > 0
                           ? `Resend in ${otpResendTimer}s`
+                          : otpError
+                          ? "↻ Resend code"
                           : "Resend OTP"}
                       </button>
                       <button
@@ -669,6 +678,7 @@ export function CartDrawer() {
                         onClick={() => {
                           setOtpStep("idle");
                           setOtpCode("");
+                          setOtpError("");
                         }}
                         className="text-[#2C2416]/50 hover:text-[#2C2416]"
                       >
@@ -995,10 +1005,13 @@ export function CartDrawer() {
               </button>
             </div>
 
-            {/* UTR input — 12-digit transaction reference. Required to confirm. */}
+            {/* UTR input — transaction reference from customer's UPI app.
+                REQUIRED to confirm. This is how the founder verifies payment
+                (matches UTR in their UPI app). Single inline field, no extra
+                steps — keeps the flow fast while preventing fake "I paid". */}
             <div className="mb-3">
               <label className="block text-[9px] tracking-[0.2em] uppercase text-[#F4ECD8]/60 mb-1">
-                UTR / Transaction ID <span className="text-[#F4ECD8]/40 normal-case tracking-normal">(optional)</span>
+                UTR / UPI Ref No. <span className="text-[#B8860B]">*</span>
               </label>
               <input
                 type="text"
@@ -1006,11 +1019,17 @@ export function CartDrawer() {
                 value={utrNumber}
                 onChange={(e) => setUtrNumber(e.target.value.replace(/[^0-9A-Za-z]/g, "").slice(0, 22))}
                 placeholder="e.g. 481523456789"
+                autoFocus
                 className="w-full bg-white text-[#1A3D2A] px-3 py-2.5 rounded-sm text-sm font-mono tracking-wide placeholder:text-[#2C2416]/40 focus:outline-none focus:ring-2 focus:ring-[#B8860B]"
               />
               <p className="text-[9px] text-[#F4ECD8]/50 mt-1 leading-snug">
-                Optional — helps us verify faster. Find it in your UPI app → transaction → &ldquo;UPI Ref No.&rdquo;
+                In your UPI app → tap the payment → copy &ldquo;UPI Ref No.&rdquo; or &ldquo;UTR&rdquo;
               </p>
+              {utrNumber.length > 0 && utrNumber.length < 8 && (
+                <p className="text-[9px] text-[#B8860B] mt-1 leading-snug">
+                  UTR is usually 12 digits. Keep typing…
+                </p>
+              )}
             </div>
 
             <div className="flex gap-2">
@@ -1022,25 +1041,23 @@ export function CartDrawer() {
               </a>
               <button
                 type="button"
+                disabled={utrNumber.length < 8}
                 onClick={() => {
                   const orderId = upiOrder.orderId;
-                  // Send the UTR (if entered) to the verify API so it's stored
-                  // on the order and included in the founder's notification.
-                  // UTR is OPTIONAL — customer can tap "I've Paid" without it.
-                  if (utrNumber) {
-                    fetch("/api/checkout/verify", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        orderId,
-                        razorpayOrderId: null,
-                        razorpayPaymentId: null,
-                        razorpaySignature: null,
-                        paymentMethod: "upi",
-                        utr: utrNumber,
-                      }),
-                    }).catch(() => {/* already verified once; this just records UTR */});
-                  }
+                  // Send the UTR to the verify API so it's stored on the order
+                  // and included in the founder's Telegram notification.
+                  fetch("/api/checkout/verify", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      orderId,
+                      razorpayOrderId: null,
+                      razorpayPaymentId: null,
+                      razorpaySignature: null,
+                      paymentMethod: "upi",
+                      utr: utrNumber,
+                    }),
+                  }).catch(() => {/* already verified once; this just records UTR */});
                   setUpiOrder(null);
                   setUtrNumber("");
                   clear();
@@ -1052,7 +1069,11 @@ export function CartDrawer() {
                   setPaymentMethod("upi");
                   router.push(`/order-confirmation?id=${orderId}`);
                 }}
-                className="flex-[2] text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
+                className={`flex-[2] text-center py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium transition-colors ${
+                  utrNumber.length >= 8
+                    ? "bg-[#F4ECD8] text-[#1A3D2A] hover:bg-white"
+                    : "bg-[#F4ECD8]/25 text-[#F4ECD8]/40 cursor-not-allowed"
+                }`}
               >
                 I&apos;ve Paid — View Order
               </button>

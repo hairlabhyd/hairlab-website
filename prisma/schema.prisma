@@ -6,12 +6,11 @@ generator client {
 }
 
 datasource db {
+  // SQLite — uses a writable file location (set via DATABASE_URL env var).
+  // On Vercel, DATABASE_URL must point to a writable path under /tmp.
   provider = "sqlite"
   url      = env("DATABASE_URL")
 }
-
-// Force SQLite to work on Vercel by using a writable /tmp location
-// with a fallback for local development
 
 model Product {
   id          String   @id @default(cuid())
@@ -45,8 +44,13 @@ model Order {
   shippingPincode    String
   shippingState      String
   amount            Int // in paise
-  currency          String @default("INR")
-  status            String @default("CREATED") // CREATED | PAID | FAILED
+  itemsTotal        Int      @default(0)
+  shipping          Int      @default(0)
+  codFee            Int      @default(0)
+  currency          String   @default("INR")
+  paymentMethod     String   @default("online") // online | cod | upi
+  utr               String?  // UPI transaction reference (for manual UPI orders)
+  status            String   @default("CREATED") // CREATED | PAID | FAILED | PENDING_CONFIRMATION | CONFIRMED
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   items             OrderItem[]
@@ -62,4 +66,18 @@ model OrderItem {
   price     Int
   quantity  Int
   createdAt DateTime @default(now())
+}
+
+// OTP codes for email verification during checkout.
+// Stored in DB (not in-memory) so they survive across Vercel serverless
+// instances — fixes the "wrong OTP" / "No OTP found" bug.
+model Otp {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  code          String
+  attempts      Int      @default(0)
+  verified      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+  lastFailedAt  DateTime?
 }

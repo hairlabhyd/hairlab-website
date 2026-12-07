@@ -13,13 +13,13 @@ export async function POST(req: NextRequest) {
     const parsed = VerifyOtpSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Invalid request — need email + 6-digit code" },
+        { error: "Please enter the 6-digit code from your email" },
         { status: 400 }
       );
     }
 
     const { email, code } = parsed.data;
-    const result = verifyOtp(email, code);
+    const result = await verifyOtp(email, code);
 
     if (!result.success) {
       return NextResponse.json(
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   } catch (e: any) {
     console.error("❌ /api/auth/verify-otp error:", e);
     return NextResponse.json(
-      { error: "Could not verify OTP" },
+      { error: "Could not verify OTP. Please try again or resend the code." },
       { status: 500 }
     );
   }

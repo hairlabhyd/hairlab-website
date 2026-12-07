@@ -48,9 +48,9 @@ export async function GET(req: NextRequest) {
     let internalOrderId = order_id;
 
     if (internalOrderId) {
-      const internalOrder = getOrder(internalOrderId);
+      const internalOrder = await getOrder(internalOrderId);
       if (internalOrder) {
-        const updated = updateOrder(internalOrderId, {
+        const updated = await updateOrder(internalOrderId, {
           razorpayOrderId: razorpay_order_id,
           razorpayPaymentId: razorpay_payment_id,
           razorpaySignature: razorpay_signature,
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
     const data = parsed.data;
 
     // Look up our internal order
-    const internalOrder = getOrder(data.orderId);
+    const internalOrder = await getOrder(data.orderId);
     if (!internalOrder) {
       return NextResponse.json(
         { error: "Order not found" },
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
 
     // COD orders — mark as "PENDING_PAYMENT" (paid on delivery)
     if (data.paymentMethod === "cod" || data.razorpayOrderId?.startsWith("cod_")) {
-      const updated = updateOrder(data.orderId, {
+      const updated = await updateOrder(data.orderId, {
         razorpayOrderId: data.razorpayOrderId,
         razorpayPaymentId: null,
         razorpaySignature: null,
@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
     // Customer has paid externally and entered the UTR (transaction reference).
     // Founder verifies the UTR in their UPI app before shipping.
     if (data.paymentMethod === "upi") {
-      const updated = updateOrder(data.orderId, {
+      const updated = await updateOrder(data.orderId, {
         razorpayOrderId: null,
         razorpayPaymentId: null,
         razorpaySignature: null,
@@ -148,7 +148,7 @@ export async function POST(req: NextRequest) {
 
     // Demo mode (no real Razorpay keys)
     if (data.razorpayOrderId?.startsWith("demo_")) {
-      const updated = updateOrder(data.orderId, {
+      const updated = await updateOrder(data.orderId, {
         razorpayOrderId: data.razorpayOrderId,
         razorpayPaymentId: data.razorpayPaymentId,
         razorpaySignature: data.razorpaySignature,
@@ -183,14 +183,14 @@ export async function POST(req: NextRequest) {
       .digest("hex");
 
     if (expectedSignature !== data.razorpaySignature) {
-      updateOrder(data.orderId, { status: "FAILED" });
+      await updateOrder(data.orderId, { status: "FAILED" });
       return NextResponse.json(
         { error: "Payment signature verification failed" },
         { status: 400 }
       );
     }
 
-    const updated = updateOrder(data.orderId, {
+    const updated = await updateOrder(data.orderId, {
       razorpayOrderId: data.razorpayOrderId,
       razorpayPaymentId: data.razorpayPaymentId,
       razorpaySignature: data.razorpaySignature,
