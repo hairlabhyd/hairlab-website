@@ -27,9 +27,12 @@ export interface Order {
   itemsTotal: number;
   shipping: number;
   codFee: number;
-  paymentMethod: "online" | "cod";
+  paymentMethod: "online" | "cod" | "upi";
+  // UTR = transaction reference for manual UPI payments. Customer enters it
+  // after paying in their UPI app. Founder uses it to verify before shipping.
+  utr?: string;
   currency: string;
-  status: "CREATED" | "PAID" | "FAILED";
+  status: "CREATED" | "PAID" | "FAILED" | "PENDING_CONFIRMATION" | "CONFIRMED";
   createdAt: string;
   items: OrderItem[];
 }
@@ -48,7 +51,7 @@ export function createOrder(data: {
   shippingPincode: string;
   shippingState: string;
   items: OrderItem[];
-  paymentMethod?: "online" | "cod";
+  paymentMethod?: "online" | "cod" | "upi";
 }): Order {
   const id = `order_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const itemsTotal = data.items.reduce((sum, i) => sum + i.price * i.quantity, 0);

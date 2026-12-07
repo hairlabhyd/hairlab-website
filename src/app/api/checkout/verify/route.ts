@@ -9,6 +9,9 @@ const VerifySchema = z.object({
   razorpayPaymentId: z.string().nullable(),
   razorpaySignature: z.string().nullable(),
   paymentMethod: z.enum(["online", "cod", "upi"]).default("online"),
+  // UTR (transaction reference) for manual UPI payments — entered by customer
+  // after paying in their UPI app. Used by founder to verify payment before shipping.
+  utr: z.string().optional(),
 });
 
 // GET handler — for Razorpay redirect callback
@@ -117,8 +120,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Manual UPI orders — mark as PENDING_CONFIRMATION.
-    // Customer has been shown the UPI ID and asked to pay externally.
-    // Founder confirms manually after checking their UPI app for the credit.
+    // Customer has paid externally and entered the UTR (transaction reference).
+    // Founder verifies the UTR in their UPI app before shipping.
     if (data.paymentMethod === "upi") {
       const updated = updateOrder(data.orderId, {
         razorpayOrderId: null,
@@ -126,6 +129,7 @@ export async function POST(req: NextRequest) {
         razorpaySignature: null,
         status: "PENDING_CONFIRMATION",
         paymentMethod: "upi",
+        utr: data.utr || undefined,
       });
 
       const notifResults = await sendOrderNotifications(updated || internalOrder);
@@ -136,6 +140,7 @@ export async function POST(req: NextRequest) {
         orderId: data.orderId,
         status: "PENDING_CONFIRMATION",
         upi: true,
+        utr: data.utr || null,
         message: "Order placed. Awaiting UPI payment confirmation.",
         notifications: notifResults,
       });

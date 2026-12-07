@@ -56,9 +56,21 @@ function formatOrderMessage(order: Order): string {
     .map((i) => `• ${i.name} × ${i.quantity} — ₹${(i.price / 100).toFixed(0)}`)
     .join("\n");
 
-  const paymentLabel = order.paymentMethod === "cod" ? "COD" : "Paid Online";
+  const paymentLabel =
+    order.paymentMethod === "cod"
+      ? "COD"
+      : order.paymentMethod === "upi"
+      ? "UPI Direct (PENDING VERIFICATION)"
+      : "Paid Online";
   const shippingLabel = order.shipping === 0 ? "FREE" : `₹${(order.shipping / 100).toFixed(0)}`;
   const codLabel = order.codFee > 0 ? `+ ₹${(order.codFee / 100).toFixed(0)} COD` : "";
+
+  // UPI orders need manual verification — show the UTR prominently so the
+  // founder can check it in their UPI app before shipping.
+  const utrBlock =
+    order.paymentMethod === "upi"
+      ? `\n\n⚠️ VERIFY BEFORE SHIPPING:\nUTR: <code>${order.utr || "NOT PROVIDED"}</code>\nCheck this UTR in your UPI app. If no matching credit found, DO NOT ship — contact customer on ${order.customerPhone}.`
+      : "";
 
   return `🛒 NEW ORDER — HAIR LAB.
 
@@ -77,7 +89,7 @@ ${order.shippingAddress}
 ${order.shippingCity}, ${order.shippingState} ${order.shippingPincode}
 
 Order ID: ${order.id}
-Placed: ${new Date(order.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}`;
+Placed: ${new Date(order.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}${utrBlock}`;
 }
 
 // ─────────────────────────────────────────────────────────────────

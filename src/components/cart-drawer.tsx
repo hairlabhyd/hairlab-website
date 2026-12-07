@@ -47,6 +47,7 @@ export function CartDrawer() {
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [upiOrder, setUpiOrder] = useState<any>(null);
+  const [utrNumber, setUtrNumber] = useState("");
   const [otpResendTimer, setOtpResendTimer] = useState(0);
   const router = useRouter();
   const [form, setForm] = useState({
@@ -968,8 +969,10 @@ export function CartDrawer() {
       </Sheet>
 
       {/* UPI "I've Paid" banner — appears on top of the cart after the deep
-          link fires. No full-screen overlay. Customer pays in their UPI app,
-          comes back, taps "I've Paid" — done. Minimal friction. */}
+          link fires. Customer pays in their UPI app, enters the UTR (12-digit
+          transaction reference from their UPI app), then taps "I've Paid".
+          The UTR goes to the founder's Telegram so they can verify before
+          shipping — prevents "I paid" without actually paying. */}
       {upiOrder && (
         <div className="fixed inset-x-0 bottom-0 z-[200] p-3 sm:p-4">
           <div className="bg-[#1A3D2A] text-[#F4ECD8] rounded-lg max-w-md mx-auto p-4 shadow-2xl">
@@ -979,18 +982,37 @@ export function CartDrawer() {
                   Paying ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")} via UPI
                 </p>
                 <p className="text-[11px] leading-relaxed text-[#F4ECD8]/80">
-                  Your UPI app should have opened. Pay, then tap below.
+                  Your UPI app should have opened. Pay, then enter the UTR below.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setUpiOrder(null)}
+                onClick={() => { setUpiOrder(null); setUtrNumber(""); }}
                 className="flex-shrink-0 text-[#F4ECD8]/50 hover:text-[#F4ECD8] text-lg leading-none"
                 aria-label="Dismiss"
               >
                 ×
               </button>
             </div>
+
+            {/* UTR input — 12-digit transaction reference. Required to confirm. */}
+            <div className="mb-3">
+              <label className="block text-[9px] tracking-[0.2em] uppercase text-[#F4ECD8]/60 mb-1">
+                UTR / Transaction ID <span className="text-[#B8860B]">*</span>
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={utrNumber}
+                onChange={(e) => setUtrNumber(e.target.value.replace(/[^0-9A-Za-z]/g, "").slice(0, 22))}
+                placeholder="e.g. 481523456789"
+                className="w-full bg-white text-[#1A3D2A] px-3 py-2.5 rounded-sm text-sm font-mono tracking-wide placeholder:text-[#2C2416]/40 focus:outline-none focus:ring-2 focus:ring-[#B8860B]"
+              />
+              <p className="text-[9px] text-[#F4ECD8]/50 mt-1 leading-snug">
+                Find it in your UPI app → transaction → &ldquo;UPI Ref No.&rdquo; or &ldquo;UTR&rdquo;
+              </p>
+            </div>
+
             <div className="flex gap-2">
               <a
                 href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
@@ -1000,9 +1022,25 @@ export function CartDrawer() {
               </a>
               <button
                 type="button"
+                disabled={utrNumber.length < 8}
                 onClick={() => {
                   const orderId = upiOrder.orderId;
+                  // Send the UTR to the verify API so it's stored on the order
+                  // and included in the founder's Telegram notification.
+                  fetch("/api/checkout/verify", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      orderId,
+                      razorpayOrderId: null,
+                      razorpayPaymentId: null,
+                      razorpaySignature: null,
+                      paymentMethod: "upi",
+                      utr: utrNumber,
+                    }),
+                  }).catch(() => {/* already verified once; this just records UTR */});
                   setUpiOrder(null);
+                  setUtrNumber("");
                   clear();
                   closeCart();
                   setCheckoutOpen(false);
@@ -1012,7 +1050,11 @@ export function CartDrawer() {
                   setPaymentMethod("upi");
                   router.push(`/order-confirmation?id=${orderId}`);
                 }}
-                className="flex-[2] text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
+                className={`flex-[2] text-center py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium transition-colors ${
+                  utrNumber.length >= 8
+                    ? "bg-[#F4ECD8] text-[#1A3D2A] hover:bg-white"
+                    : "bg-[#F4ECD8]/30 text-[#F4ECD8]/40 cursor-not-allowed"
+                }`}
               >
                 I&apos;ve Paid — View Order
               </button>
