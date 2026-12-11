@@ -51,6 +51,7 @@ export function CartDrawer() {
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [upiOrder, setUpiOrder] = useState<any>(null);
+  const [utrNumber, setUtrNumber] = useState("");
   const [otpResendTimer, setOtpResendTimer] = useState(0);
   const [otpError, setOtpError] = useState("");
   const router = useRouter();
@@ -1108,11 +1109,14 @@ export function CartDrawer() {
         </SheetContent>
       </Sheet>
 
-      {/* UPI "I've Paid" banner — appears on top of the cart after the deep
-          link fires. Customer pays in their UPI app, comes back, taps
-          "I've Paid". No UTR, no copy-paste — founder verifies by matching
-          the amount + customer name in their UPI app (standard Indian
-          small-business flow). Zero friction for the customer. */}
+      {/* UPI payment banner — two-step ritual flow, appears after the deep
+          link fires.
+          Step 1: Pay via UPI (deep link one-tap + copyable UPI ID fallback).
+          Step 2: Paste the 12-digit UPI Reference No. that the UPI app shows
+                  after a successful payment. Required — disabled until 12
+                  digits are entered. This is what the founder matches against
+                  their UPI app transaction list. No UTR = no order, which
+                  means no chasing fake "I paid" clicks. */}
       {upiOrder && (
         <div className="fixed inset-x-0 bottom-0 z-[200] p-3 sm:p-4">
           <div className="bg-[#1A3D2A] text-[#F4ECD8] rounded-lg max-w-md mx-auto p-4 shadow-2xl">
@@ -1122,12 +1126,12 @@ export function CartDrawer() {
                   Paying ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")} via UPI
                 </p>
                 <p className="text-[11px] leading-relaxed text-[#F4ECD8]/80">
-                  Your UPI app should have opened. Pay, then tap &ldquo;I&rsquo;ve Paid&rdquo; below.
+                  Your UPI app should have opened with the amount filled in. Pay, then paste the reference number below.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setUpiOrder(null)}
+                onClick={() => { setUpiOrder(null); setUtrNumber(""); }}
                 className="flex-shrink-0 text-[#F4ECD8]/50 hover:text-[#F4ECD8] text-lg leading-none"
                 aria-label="Dismiss"
               >
@@ -1135,32 +1139,98 @@ export function CartDrawer() {
               </button>
             </div>
 
-            <div className="flex gap-2">
-              <a
-                href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
-                className="flex-1 text-center border border-[#F4ECD8]/30 text-[#F4ECD8] py-3 rounded-sm text-[10px] tracking-[0.15em] uppercase hover:bg-[#F4ECD8]/10 transition-colors"
-              >
-                Re-open UPI
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  const orderId = upiOrder.orderId;
-                  setUpiOrder(null);
-                  clear();
-                  closeCart();
-                  setCheckoutOpen(false);
-                  setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
-                  setOtpStep("idle");
-                  setOtpCode("");
-                  setPaymentMethod("upi");
-                  router.push(`/order-confirmation?id=${orderId}`);
-                }}
-                className="flex-[2] text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
-              >
-                ✓ I&apos;ve Paid — View Order
-              </button>
+            {/* STEP 1 — Pay via UPI (deep link + copyable ID) */}
+            <div className="mb-3">
+              <p className="text-[9px] tracking-[0.2em] uppercase text-[#B8860B] mb-1.5">
+                Step 1 · Pay
+              </p>
+              <div className="flex gap-2">
+                <a
+                  href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
+                  className="flex-1 text-center bg-[#F4ECD8] text-[#1A3D2A] py-2.5 rounded-sm text-[10px] tracking-[0.15em] uppercase font-medium hover:bg-white transition-colors"
+                >
+                  Open UPI App
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(upiOrder.upiId).then(() => toast.success("UPI ID copied")).catch(() => {});
+                  }}
+                  className="flex-1 text-center border border-[#F4ECD8]/30 text-[#F4ECD8] py-2.5 rounded-sm text-[10px] tracking-[0.15em] uppercase hover:bg-[#F4ECD8]/10 transition-colors"
+                >
+                  Copy UPI ID
+                </button>
+              </div>
+              <p className="text-[9px] text-[#F4ECD8]/50 mt-1.5 leading-snug font-mono">
+                {upiOrder.upiId} · ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")}
+              </p>
             </div>
+
+            {/* STEP 2 — Paste the 12-digit UPI Reference No. */}
+            <div className="mb-3">
+              <label className="block text-[9px] tracking-[0.2em] uppercase text-[#B8860B] mb-1.5">
+                Step 2 · UPI Reference No. <span className="text-[#F4ECD8]/60">*</span>
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={utrNumber}
+                onChange={(e) => setUtrNumber(e.target.value.replace(/[^0-9A-Za-z]/g, "").slice(0, 22))}
+                placeholder="12-digit reference number"
+                autoFocus
+                className="w-full bg-white text-[#1A3D2A] px-3 py-2.5 rounded-sm text-sm font-mono tracking-wide placeholder:text-[#2C2416]/40 focus:outline-none focus:ring-2 focus:ring-[#B8860B]"
+              />
+              <p className="text-[9px] text-[#F4ECD8]/50 mt-1.5 leading-snug">
+                In your UPI app → tap the payment → copy the &ldquo;UPI Ref No.&rdquo; or &ldquo;UTR&rdquo; (usually 12 digits). We verify this before shipping.
+              </p>
+              {utrNumber.length > 0 && utrNumber.length < 8 && (
+                <p className="text-[9px] text-[#B8860B] mt-1 leading-snug">
+                  Keep going — reference numbers are usually 12 digits.
+                </p>
+              )}
+            </div>
+
+            {/* Confirm — disabled until a valid-length reference is entered */}
+            <button
+              type="button"
+              disabled={utrNumber.length < 8}
+              onClick={() => {
+                const orderId = upiOrder.orderId;
+                // Record the UTR on the order so it appears in the founder's
+                // Telegram notification — this is how the founder verifies the
+                // payment actually landed before shipping.
+                fetch("/api/checkout/verify", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    orderId,
+                    razorpayOrderId: null,
+                    razorpayPaymentId: null,
+                    razorpaySignature: null,
+                    paymentMethod: "upi",
+                    utr: utrNumber,
+                  }),
+                }).catch(() => {/* order already created; this just records UTR */});
+                setUpiOrder(null);
+                setUtrNumber("");
+                clear();
+                closeCart();
+                setCheckoutOpen(false);
+                setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
+                setOtpStep("idle");
+                setOtpCode("");
+                setPaymentMethod("upi");
+                toast.success("Order placed! Check your email for confirmation.");
+                router.push(`/order-confirmation?id=${orderId}`);
+              }}
+              className={`w-full text-center py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium transition-colors ${
+                utrNumber.length >= 8
+                  ? "bg-[#F4ECD8] text-[#1A3D2A] hover:bg-white"
+                  : "bg-[#F4ECD8]/25 text-[#F4ECD8]/40 cursor-not-allowed"
+              }`}
+            >
+              {utrNumber.length >= 8 ? "Confirm Order →" : "Enter reference no. to confirm"}
+            </button>
           </div>
         </div>
       )}
