@@ -39,7 +39,11 @@ export function CartDrawer() {
 
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [processing, setProcessing] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<"upi" | "cod">("upi");
+  // "online" = Razorpay (premium auto-verified checkout, shown only if keys configured)
+  // "upi"    = Manual UPI deep link (works everywhere, founder verifies by amount + name)
+  // "cod"    = Cash on delivery
+  const [paymentMethod, setPaymentMethod] = useState<"online" | "upi" | "cod">("upi");
+  const [razorpayAvailable, setRazorpayAvailable] = useState(false);
   const [showShippingInfo, setShowShippingInfo] = useState(false);
   const [showCodInfo, setShowCodInfo] = useState(false);
   const [otpStep, setOtpStep] = useState<"idle" | "sent" | "verified">("idle");
@@ -47,7 +51,6 @@ export function CartDrawer() {
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [upiOrder, setUpiOrder] = useState<any>(null);
-  const [utrNumber, setUtrNumber] = useState("");
   const [otpResendTimer, setOtpResendTimer] = useState(0);
   const [otpError, setOtpError] = useState("");
   const router = useRouter();
@@ -72,6 +75,25 @@ export function CartDrawer() {
   const total = subtotal + shipping + codFee;
   const totalItems = getTotalItems();
   const remainingForFree = SHIPPING_FREE_THRESHOLD - subtotal;
+
+  // Detect whether Razorpay keys are configured on the backend.
+  // If they are, we surface a premium "Card / UPI / Wallet" option that uses
+  // Razorpay's hosted checkout — auto-verifies payment, zero founder risk,
+  // zero customer friction (no UTR copy-paste). Falls back to manual UPI.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/checkout/razorpay-status")
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelled) return;
+        if (d.available) {
+          setRazorpayAvailable(true);
+          setPaymentMethod("online");
+        }
+      })
+      .catch(() => {/* not available — stay on manual UPI */});
+    return () => { cancelled = true; };
+  }, []);
 
   // OTP resend timer (60 seconds)
   useEffect(() => {
@@ -287,7 +309,85 @@ export function CartDrawer() {
         return;
       }
 
-      // Fallback — neither COD nor UPI (shouldn't happen, but be safe).
+      // Razorpay hosted checkout — premium, auto-verified, zero friction.
+      // The create-order API returns the key + razorpayOrderId when keys are
+      // configured. We open Razorpay's modal; on success it calls our verify
+      // endpoint with the payment signature (server-side verified).
+      if (orderData.key && orderData.razorpayOrderId && !orderData.upi && !orderData.cod) {
+        await new Promise<void>((resolve, reject) => {
+          const rzp = (window as any).Razorpay({
+            key: orderData.key,
+            amount: orderData.amount,
+            currency: orderData.currency || "INR",
+            name: "HAIR LAB.",
+            description: "Ancient Luxury, Handcrafted",
+            image: "/logo.png",
+            order_id: orderData.razorpayOrderId,
+            prefill: {
+              name: form.customerName,
+              email: form.customerEmail,
+              contact: form.customerPhone,
+            },
+            theme: { color: "#1A3D2A" },
+            handler: async (response: any) => {
+              try {
+                const verifyRes = await fetch("/api/checkout/verify", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    orderId: orderData.orderId,
+                    razorpayOrderId: response.razorpay_order_id,
+                    razorpayPaymentId: response.razorpay_payment_id,
+                    razorpaySignature: response.razorpay_signature,
+                    paymentMethod: "online",
+                  }),
+                });
+                if (!verifyRes.ok) {
+                  const err = await verifyRes.json().catch(() => ({}));
+                  throw new Error(err.error || "Payment verification failed");
+                }
+                toast.success("Payment successful! Redirecting...");
+                const orderId = orderData.orderId;
+                clear();
+                closeCart();
+                setCheckoutOpen(false);
+                setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
+                setOtpStep("idle");
+                setOtpCode("");
+                router.push(`/order-confirmation?id=${orderId}`);
+                resolve();
+              } catch (e: any) {
+                toast.error(e.message || "Payment verification failed");
+                reject(e);
+              }
+            },
+            modal: {
+              ondismiss: () => {
+                toast.error("Payment cancelled. Your order is saved — try again.");
+                resolve();
+              },
+            },
+          });
+          rzp.on?.("payment.failed", (resp: any) => {
+            toast.error(resp?.error?.description || "Payment failed. Please retry.");
+          });
+          rzp.open();
+        });
+        return;
+      }
+
+      // Demo mode (no Razorpay keys, not UPI/COD) — shouldn't normally hit.
+      if (orderData.demo) {
+        toast.success("Demo order placed!");
+        const orderId = orderData.orderId;
+        clear();
+        closeCart();
+        setCheckoutOpen(false);
+        router.push(`/order-confirmation?id=${orderId}`);
+        return;
+      }
+
+      // Fallback — shouldn't happen, but be safe.
       toast.error("Could not process this payment method. Please choose UPI or COD.");
     } catch (e: any) {
       console.error(e);
@@ -707,7 +807,25 @@ export function CartDrawer() {
                 </Label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`grid gap-2 ${razorpayAvailable ? "grid-cols-3" : "grid-cols-2"}`}>
+                {razorpayAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod("online")}
+                    className={`p-3 rounded-sm border-2 text-left transition-all ${
+                      paymentMethod === "online"
+                        ? "border-[#1A3D2A] bg-[#1A3D2A]/5"
+                        : "border-[#2C2416]/10 bg-[#FBF6E9]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-[#2C2416]">Card / UPI</span>
+                      <span className="text-[9px] text-[#5C6B3A] bg-[#5C6B3A]/10 px-1 rounded">SECURE</span>
+                    </div>
+                    <p className="text-[10px] text-[#2C2416]/60 mt-1">Razorpay · auto-verified</p>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("upi")}
@@ -745,9 +863,14 @@ export function CartDrawer() {
                 </button>
               </div>
 
+              {paymentMethod === "online" && (
+                <p className="text-[10px] text-[#2C2416]/50 mt-2 leading-relaxed italic">
+                  Pay via Razorpay — cards, UPI, netbanking &amp; wallets. Instant, secure, auto-verified.
+                </p>
+              )}
               {paymentMethod === "upi" && (
                 <p className="text-[10px] text-[#2C2416]/50 mt-2 leading-relaxed italic">
-                  Pay directly to our UPI ID. No payment gateway — works every time. Send money, we ship same day.
+                  Pay directly to our UPI ID. Tap &ldquo;I&rsquo;ve Paid&rdquo; once done — we verify by amount + name.
                 </p>
               )}
               {paymentMethod === "cod" && (
@@ -960,10 +1083,15 @@ export function CartDrawer() {
                   <ShoppingBag className="mr-2 h-4 w-4" />
                   Place Order · {formatPrice(total)} COD
                 </>
+              ) : paymentMethod === "online" ? (
+                <>
+                  <Lock className="mr-2 h-4 w-4" />
+                  Pay {formatPrice(total)} Securely
+                </>
               ) : (
                 <>
                   <Lock className="mr-2 h-4 w-4" />
-                  Pay {formatPrice(total)} Online
+                  Pay {formatPrice(total)} via UPI
                 </>
               )}
             </Button>
@@ -972,6 +1100,8 @@ export function CartDrawer() {
                 ? "🔒 Verify your email first to place the order"
                 : paymentMethod === "cod"
                 ? "📦 Pay when delivered · 5-10 day delivery"
+                : paymentMethod === "online"
+                ? "🔒 Razorpay · auto-verified · 5-10 day delivery"
                 : "⚡ Instant UPI · 5-10 day delivery"}
             </p>
           </div>
@@ -979,10 +1109,10 @@ export function CartDrawer() {
       </Sheet>
 
       {/* UPI "I've Paid" banner — appears on top of the cart after the deep
-          link fires. Customer pays in their UPI app, enters the UTR (12-digit
-          transaction reference from their UPI app), then taps "I've Paid".
-          The UTR goes to the founder's Telegram so they can verify before
-          shipping — prevents "I paid" without actually paying. */}
+          link fires. Customer pays in their UPI app, comes back, taps
+          "I've Paid". No UTR, no copy-paste — founder verifies by matching
+          the amount + customer name in their UPI app (standard Indian
+          small-business flow). Zero friction for the customer. */}
       {upiOrder && (
         <div className="fixed inset-x-0 bottom-0 z-[200] p-3 sm:p-4">
           <div className="bg-[#1A3D2A] text-[#F4ECD8] rounded-lg max-w-md mx-auto p-4 shadow-2xl">
@@ -992,44 +1122,17 @@ export function CartDrawer() {
                   Paying ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")} via UPI
                 </p>
                 <p className="text-[11px] leading-relaxed text-[#F4ECD8]/80">
-                  Your UPI app should have opened. Pay, then enter the UTR below.
+                  Your UPI app should have opened. Pay, then tap &ldquo;I&rsquo;ve Paid&rdquo; below.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => { setUpiOrder(null); setUtrNumber(""); }}
+                onClick={() => setUpiOrder(null)}
                 className="flex-shrink-0 text-[#F4ECD8]/50 hover:text-[#F4ECD8] text-lg leading-none"
                 aria-label="Dismiss"
               >
                 ×
               </button>
-            </div>
-
-            {/* UTR input — transaction reference from customer's UPI app.
-                REQUIRED to confirm. This is how the founder verifies payment
-                (matches UTR in their UPI app). Single inline field, no extra
-                steps — keeps the flow fast while preventing fake "I paid". */}
-            <div className="mb-3">
-              <label className="block text-[9px] tracking-[0.2em] uppercase text-[#F4ECD8]/60 mb-1">
-                UTR / UPI Ref No. <span className="text-[#B8860B]">*</span>
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={utrNumber}
-                onChange={(e) => setUtrNumber(e.target.value.replace(/[^0-9A-Za-z]/g, "").slice(0, 22))}
-                placeholder="e.g. 481523456789"
-                autoFocus
-                className="w-full bg-white text-[#1A3D2A] px-3 py-2.5 rounded-sm text-sm font-mono tracking-wide placeholder:text-[#2C2416]/40 focus:outline-none focus:ring-2 focus:ring-[#B8860B]"
-              />
-              <p className="text-[9px] text-[#F4ECD8]/50 mt-1 leading-snug">
-                In your UPI app → tap the payment → copy &ldquo;UPI Ref No.&rdquo; or &ldquo;UTR&rdquo;
-              </p>
-              {utrNumber.length > 0 && utrNumber.length < 8 && (
-                <p className="text-[9px] text-[#B8860B] mt-1 leading-snug">
-                  UTR is usually 12 digits. Keep typing…
-                </p>
-              )}
             </div>
 
             <div className="flex gap-2">
@@ -1041,25 +1144,9 @@ export function CartDrawer() {
               </a>
               <button
                 type="button"
-                disabled={utrNumber.length < 8}
                 onClick={() => {
                   const orderId = upiOrder.orderId;
-                  // Send the UTR to the verify API so it's stored on the order
-                  // and included in the founder's Telegram notification.
-                  fetch("/api/checkout/verify", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      orderId,
-                      razorpayOrderId: null,
-                      razorpayPaymentId: null,
-                      razorpaySignature: null,
-                      paymentMethod: "upi",
-                      utr: utrNumber,
-                    }),
-                  }).catch(() => {/* already verified once; this just records UTR */});
                   setUpiOrder(null);
-                  setUtrNumber("");
                   clear();
                   closeCart();
                   setCheckoutOpen(false);
@@ -1069,13 +1156,9 @@ export function CartDrawer() {
                   setPaymentMethod("upi");
                   router.push(`/order-confirmation?id=${orderId}`);
                 }}
-                className={`flex-[2] text-center py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium transition-colors ${
-                  utrNumber.length >= 8
-                    ? "bg-[#F4ECD8] text-[#1A3D2A] hover:bg-white"
-                    : "bg-[#F4ECD8]/25 text-[#F4ECD8]/40 cursor-not-allowed"
-                }`}
+                className="flex-[2] text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
               >
-                I&apos;ve Paid — View Order
+                ✓ I&apos;ve Paid — View Order
               </button>
             </div>
           </div>
