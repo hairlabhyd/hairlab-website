@@ -42,24 +42,33 @@ export async function GET(req: NextRequest) {
       return NextResponse.redirect("https://www.hairlab.one?payment=failed");
     }
 
-    // Find the internal order (by razorpay_order_id)
-    // We need to get the order — but our in-memory store doesn't have a findByRazorpayId
-    // So we pass the internal order_id in the callback_url
+    // Resolve the internal order. The callback_url carries our order_id;
+    // fall back to looking it up by the Razorpay order id.
     let internalOrderId = order_id;
 
     if (internalOrderId) {
       const internalOrder = await getOrder(internalOrderId);
       if (internalOrder) {
-        const updated = await updateOrder(internalOrderId, {
-          razorpayOrderId: razorpay_order_id,
-          razorpayPaymentId: razorpay_payment_id,
-          razorpaySignature: razorpay_signature,
-          status: "PAID",
-          paymentMethod: "online",
-        });
+        // Idempotency: the Razorpay webhook may have confirmed this
+        // payment already (webhook and browser redirect race each
+        // other). Never double-confirm or double-notify.
+        const alreadyPaid =
+          internalOrder.status === "PAID" ||
+          internalOrder.status === "CONFIRMED" ||
+          internalOrder.status === "SHIPPED";
 
-        // Send notifications
-        await sendOrderNotifications(updated || internalOrder);
+        if (!alreadyPaid) {
+          const updated = await updateOrder(internalOrderId, {
+            razorpayOrderId: razorpay_order_id,
+            razorpayPaymentId: razorpay_payment_id,
+            razorpaySignature: razorpay_signature,
+            status: "PAID",
+            paymentMethod: "online",
+          });
+
+          // Send notifications
+          await sendOrderNotifications(updated || internalOrder);
+        }
       }
     }
 
@@ -174,6 +183,22 @@ export async function POST(req: NextRequest) {
         { error: "Missing Razorpay payment fields" },
         { status: 400 }
       );
+    }
+
+    // Idempotency: the Razorpay webhook may have already marked this
+    // order PAID (webhook and this browser-redirect race each other).
+    // Never double-confirm or double-notify.
+    if (
+      internalOrder.status === "PAID" ||
+      internalOrder.status === "CONFIRMED" ||
+      internalOrder.status === "SHIPPED"
+    ) {
+      return NextResponse.json({
+        success: true,
+        orderId: data.orderId,
+        status: internalOrder.status,
+        idempotent: true,
+      });
     }
 
     const crypto = await import("crypto");

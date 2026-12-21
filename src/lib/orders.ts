@@ -111,6 +111,20 @@ export async function getOrder(id: string): Promise<Order | undefined> {
   return toOrder(order);
 }
 
+// Find an order by its Razorpay order id — used by the payment webhook,
+// which only ever sees Razorpay's ids, never our internal ones.
+export async function getOrderByRazorpayId(
+  razorpayOrderId: string
+): Promise<Order | undefined> {
+  const db = await getDb();
+  const order = await db.order.findFirst({
+    where: { razorpayOrderId },
+    include: { items: true },
+  });
+  if (!order) return undefined;
+  return toOrder(order);
+}
+
 // Founder-facing order list for /admin/orders — newest first, optional
 // status filter. Used to verify manual-UPI payments before confirming.
 export async function listOrders(
