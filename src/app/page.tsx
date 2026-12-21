@@ -74,13 +74,6 @@ const favHerbs = [
 const testimonials = [
   {
     quote:
-      "Neelam smells so good. 4.5/5.",
-    name: "Jahnvi",
-    place: "Hyderabad, Telangana",
-    rating: 4.5,
-  },
-  {
-    quote:
       "The Mane oil has become my Sunday ritual. Two minutes, scalp to ends. My hair feels softer on Monday morning than it has in years.",
     name: "Dhanu K.",
     place: "Hyderabad, Telangana",
@@ -397,7 +390,7 @@ export default function Home() {
             <div className="aspect-[3/4] rounded-sm overflow-hidden bg-[#E8DDC3]">
               { }
               <img
-                src="/products/neelam.jpg"
+                src="/products/mane.jpg"
                 alt="HAIR LAB. product"
                 className="w-full h-full object-cover"
               />

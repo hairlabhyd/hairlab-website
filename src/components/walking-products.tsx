@@ -27,16 +27,6 @@ const walkingProducts: WalkingProduct[] = [
     verticalOffset: 0,
   },
   {
-    id: "neelam",
-    name: "Neelam",
-    image: "/products/neelam.jpg",
-    accentFrom: "#3A4D5C",
-    accentTo: "#1F2E3A",
-    delay: 1.2,
-    message: "Welcome to Hair Lab!",
-    verticalOffset: 60,
-  },
-  {
     id: "ojas",
     name: "Ojas",
     image: "/products/ojas.jpg",

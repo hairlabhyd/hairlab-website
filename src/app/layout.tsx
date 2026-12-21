@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     template: "%s · HAIR LAB.",
   },
   description:
-    "Handcrafted, plant-derived hair care rooted in Indian ritual. Cold-pressed botanicals, slow infusions, intentional formulas. Shop Mane, Neelam, Ojas & Kāru. Free shipping above ₹799. COD available pan-India.",
+    "Handcrafted, plant-derived hair care rooted in Indian ritual. Cold-pressed botanicals, slow infusions, intentional formulas. Shop Mane, Ojas & Kāru. Free shipping above ₹799. COD available pan-India.",
   keywords: [
     "HAIR LAB.",
     "hair oil",

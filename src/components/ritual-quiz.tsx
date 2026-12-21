@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 interface Question {
   question: string;
-  options: { text: string; archetype: "mane" | "neelam" | "ojas" | "karu" }[];
+  options: { text: string; archetype: "mane" | "ojas" | "karu" }[];
 }
 
 const questions: Question[] = [
@@ -15,7 +15,6 @@ const questions: Question[] = [
     question: "Sunday morning, your hand reaches for…",
     options: [
       { text: "A slow scalp massage, before the world wakes up", archetype: "mane" },
-      { text: "Something to bring back the dark", archetype: "neelam" },
       { text: "A paste, mixed fresh, weekly ritual", archetype: "ojas" },
       { text: "A comb that remembers home", archetype: "karu" },
     ],
@@ -23,7 +22,6 @@ const questions: Question[] = [
   {
     question: "The hair secret you grew up around was…",
     options: [
-      { text: "Bhringraj in sesame, slow-infused for days", archetype: "neelam" },
       { text: "Coconut oil with hibiscus, every Sunday", archetype: "mane" },
       { text: "Shikakai powder, mixed in a brass bowl", archetype: "ojas" },
       { text: "A neem wood comb, never plastic", archetype: "karu" },
@@ -34,7 +32,6 @@ const questions: Question[] = [
     options: [
       { text: "Many. None felt like ritual.", archetype: "ojas" },
       { text: "A few. I keep coming back to the basics.", archetype: "mane" },
-      { text: "Few. I trust tradition over trends.", archetype: "neelam" },
       { text: "I prefer combs over oils, honestly.", archetype: "karu" },
     ],
   },
@@ -42,7 +39,6 @@ const questions: Question[] = [
     question: "Your ideal hair evening is…",
     options: [
       { text: "Quiet. Two minutes. Sleep.", archetype: "mane" },
-      { text: "Dark, intentional, slow", archetype: "neelam" },
       { text: "Mixing, blending, hands in herbs", archetype: "ojas" },
       { text: "Long strokes, neem wood, calm", archetype: "karu" },
     ],
@@ -51,7 +47,6 @@ const questions: Question[] = [
     question: "Pick a word that feels like you:",
     options: [
       { text: "Patient", archetype: "mane" },
-      { text: "Mysterious", archetype: "neelam" },
       { text: "Curious", archetype: "ojas" },
       { text: "Grounded", archetype: "karu" },
     ],
@@ -66,14 +61,6 @@ const archetypes = {
     description: "You believe hair has memory. You'd rather it remember care.",
     color: "#7A8450",
     accent: "#5C6B3A",
-  },
-  neelam: {
-    name: "The Neelam Ritual Keeper",
-    ritual: "You lean toward the dark. Indigo, bhringraj, depth. Hair that remembers it has roots.",
-    product: "Neelam",
-    description: "Mysterious, traditional, intentional. Your hair knows it.",
-    color: "#3A4D5C",
-    accent: "#1F2E3A",
   },
   ojas: {
     name: "The Ojas Ritual Keeper",
@@ -98,7 +85,6 @@ export function RitualQuiz() {
   const [currentQ, setCurrentQ] = useState(0);
   const [scores, setScores] = useState<Record<string, number>>({
     mane: 0,
-    neelam: 0,
     ojas: 0,
     karu: 0,
   });
@@ -107,7 +93,7 @@ export function RitualQuiz() {
   function start() {
     setStarted(true);
     setCurrentQ(0);
-    setScores({ mane: 0, neelam: 0, ojas: 0, karu: 0 });
+    setScores({ mane: 0, ojas: 0, karu: 0 });
     setResult(null);
   }
 

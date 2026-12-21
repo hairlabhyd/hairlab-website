@@ -46,17 +46,6 @@ const usageGuides: Record<string, { steps: string[]; note: string }> = {
     note:
       "Powered by botanicals like bhringraj, brahmi, amla, and hibiscus — slow-infused into a base that remembers Sunday evenings.",
   },
-  neelam: {
-    steps: [
-      "Warm 2-3 drops of oil between your palms.",
-      "Part your hair in sections and apply to the scalp first.",
-      "Massage gently, focusing on the crown and temples.",
-      "Leave overnight for deep nourishment.",
-      "Rinse the next morning with a mild cleanser.",
-    ],
-    note:
-      "Crafted with indigo and bhringraj — botanicals traditionally used to help prevent premature greying and support naturally dark, lustrous hair.",
-  },
   ojas: {
     steps: [
       "Take the powder — the amount depends on your hair length.",

@@ -46,14 +46,7 @@ export function CartDrawer() {
   const [razorpayAvailable, setRazorpayAvailable] = useState(false);
   const [showShippingInfo, setShowShippingInfo] = useState(false);
   const [showCodInfo, setShowCodInfo] = useState(false);
-  const [otpStep, setOtpStep] = useState<"idle" | "sent" | "verified">("idle");
-  const [otpCode, setOtpCode] = useState("");
-  const [otpSending, setOtpSending] = useState(false);
-  const [otpVerifying, setOtpVerifying] = useState(false);
   const [upiOrder, setUpiOrder] = useState<any>(null);
-  const [utrNumber, setUtrNumber] = useState("");
-  const [otpResendTimer, setOtpResendTimer] = useState(0);
-  const [otpError, setOtpError] = useState("");
   const router = useRouter();
   const [form, setForm] = useState({
     customerName: "",
@@ -96,95 +89,6 @@ export function CartDrawer() {
     return () => { cancelled = true; };
   }, []);
 
-  // OTP resend timer (60 seconds)
-  useEffect(() => {
-    if (otpResendTimer > 0) {
-      const timer = setTimeout(() => setOtpResendTimer(otpResendTimer - 1), 1000);
-      return () => clearTimeout(timer);
-    }
-  }, [otpResendTimer]);
-
-  // Reset OTP when email changes
-  useEffect(() => {
-    if (otpStep !== "idle" && form.customerEmail) {
-      setOtpStep("idle");
-      setOtpCode("");
-    }
-     
-  }, [form.customerEmail]);
-
-  async function sendOtp() {
-    if (!form.customerEmail) {
-      toast.error("Please enter your email first");
-      return;
-    }
-    if (!form.customerName) {
-      toast.error("Please enter your name first");
-      return;
-    }
-
-    setOtpSending(true);
-    try {
-      const res = await fetch("/api/auth/send-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: form.customerEmail,
-          name: form.customerName,
-        }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Could not send OTP");
-      }
-
-      setOtpStep("sent");
-      setOtpResendTimer(60);
-      setOtpError("");
-      toast.success("OTP sent to your email 🍃 Check inbox + spam folder.");
-    } catch (e: any) {
-      toast.error(e.message || "Could not send OTP");
-      setOtpError(e.message || "Could not send OTP. Try again.");
-    } finally {
-      setOtpSending(false);
-    }
-  }
-
-  async function verifyOtp() {
-    if (!otpCode || otpCode.length !== 6) {
-      toast.error("Enter the 6-digit code from your email");
-      return;
-    }
-
-    setOtpVerifying(true);
-    try {
-      const res = await fetch("/api/auth/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: form.customerEmail,
-          code: otpCode,
-        }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Verification failed");
-      }
-
-      setOtpStep("verified");
-      setOtpError("");
-      toast.success("Email verified! You can place your order now.");
-    } catch (e: any) {
-      const msg = e.message || "Verification failed";
-      setOtpError(msg);
-      toast.error(msg);
-    } finally {
-      setOtpVerifying(false);
-    }
-  }
-
   function startCheckout() {
     if (items.length === 0) {
       toast.error("Your cart is empty");
@@ -208,10 +112,6 @@ export function CartDrawer() {
     }
     if (form.customerPhone.replace(/\D/g, "").length < 10) {
       toast.error("Please enter a valid 10-digit phone number");
-      return;
-    }
-    if (otpStep !== "verified") {
-      toast.error("Please verify your email first (OTP)");
       return;
     }
 
@@ -264,8 +164,6 @@ export function CartDrawer() {
           closeCart();
           setCheckoutOpen(false);
           setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
-          setOtpStep("idle");
-          setOtpCode("");
           router.push(`/order-confirmation?id=${orderId}`);
         } else {
           toast.error("Could not confirm order. Please contact us.");
@@ -353,8 +251,6 @@ export function CartDrawer() {
                 closeCart();
                 setCheckoutOpen(false);
                 setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
-                setOtpStep("idle");
-                setOtpCode("");
                 router.push(`/order-confirmation?id=${orderId}`);
                 resolve();
               } catch (e: any) {
@@ -685,121 +581,6 @@ export function CartDrawer() {
               </div>
             </div>
 
-            {/* OTP Verification Section */}
-            <div className="pt-2 border-t border-[#2C2416]/10">
-              <div className="pt-3">
-                <div className="flex items-center justify-between mb-3">
-                  <Label className="text-[11px] tracking-[0.2em] uppercase text-[#2C2416]/70 flex items-center gap-2">
-                    {otpStep === "verified" ? (
-                      <span className="text-[#5C6B3A]">✓ Email verified</span>
-                    ) : (
-                      <>Verify email</>
-                    )}
-                  </Label>
-                  {otpStep === "verified" && (
-                    <span className="text-[10px] tracking-[0.15em] uppercase text-[#5C6B3A]">
-                      You can place your order
-                    </span>
-                  )}
-                </div>
-
-                {otpStep === "idle" && (
-                  <Button
-                    type="button"
-                    onClick={sendOtp}
-                    disabled={otpSending || !form.customerEmail || !form.customerName}
-                    variant="outline"
-                    className="w-full bg-[#FBF6E9] border-[#2C2416]/20 text-[#2C2416] hover:bg-[#2C2416]/5 rounded-full py-4 text-[11px] tracking-[0.2em] uppercase disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {otpSending ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Sending OTP...
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="mr-2 h-4 w-4" />
-                        Send OTP to email
-                      </>
-                    )}
-                  </Button>
-                )}
-
-                {otpStep === "sent" && (
-                  <div className="space-y-3">
-                    <p className="text-[11px] text-[#2C2416]/60 leading-relaxed">
-                      We sent a 6-digit code to <strong>{form.customerEmail}</strong>.
-                      Check your inbox (and spam folder).
-                    </p>
-                    {otpError && (
-                      <div className="bg-[#B8553C]/10 border border-[#B8553C]/30 rounded-sm p-2.5 flex items-start gap-2">
-                        <span className="text-[#B8553C] text-xs leading-tight">⚠️</span>
-                        <p className="text-[11px] text-[#B8553C] leading-snug flex-1">{otpError}</p>
-                      </div>
-                    )}
-                    <div className="flex gap-2">
-                      <Input
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        autoCapitalize="characters"
-                        maxLength={6}
-                        value={otpCode}
-                        onChange={(e) => { setOtpCode(e.target.value.replace(/\D/g, "")); setOtpError(""); }}
-                        className="bg-[#FBF6E9] border-[#2C2416]/15 flex-1 text-center text-lg tracking-[0.4em] font-mono"
-                        placeholder="000000"
-                        autoFocus
-                      />
-                      <Button
-                        type="button"
-                        onClick={verifyOtp}
-                        disabled={otpVerifying || otpCode.length !== 6}
-                        className="bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-full px-5 text-[11px] tracking-[0.15em] uppercase disabled:opacity-50"
-                      >
-                        {otpVerifying ? <Loader2 className="h-4 w-4 animate-spin" /> : "Verify"}
-                      </Button>
-                    </div>
-                    <div className="flex items-center justify-between text-[10px]">
-                      <button
-                        type="button"
-                        onClick={sendOtp}
-                        disabled={otpResendTimer > 0 || otpSending}
-                        className="text-[#B8553C] hover:text-[#8C3A24] underline underline-offset-2 disabled:opacity-40 disabled:no-underline"
-                      >
-                        {otpSending
-                          ? "Sending..."
-                          : otpResendTimer > 0
-                          ? `Resend in ${otpResendTimer}s`
-                          : otpError
-                          ? "↻ Resend code"
-                          : "Resend OTP"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOtpStep("idle");
-                          setOtpCode("");
-                          setOtpError("");
-                        }}
-                        className="text-[#2C2416]/50 hover:text-[#2C2416]"
-                      >
-                        Change email
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {otpStep === "verified" && (
-                  <div className="bg-[#7A8450]/10 border border-[#7A8450]/30 rounded-sm p-3 flex items-center gap-2">
-                    <span className="text-[#5C6B3A] text-sm">✓</span>
-                    <p className="text-xs text-[#2C2416]/70">
-                      Email verified. Proceed to payment below.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
-
             {/* Payment Method Selection */}
             <div className="pt-2 border-t border-[#2C2416]/10">
               <div className="flex items-center justify-between mb-3 pt-2">
@@ -1062,22 +843,17 @@ export function CartDrawer() {
           <div className="border-t border-[#2C2416]/10 px-5 py-4 bg-[#FBF6E9]">
             <Button
               onClick={handlePayment}
-              disabled={processing || otpStep !== "verified"}
+              disabled={processing}
               className={`w-full rounded-full py-6 text-[12px] tracking-[0.2em] uppercase transition-all ${
-                otpStep === "verified"
-                  ? "bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8]"
-                  : "bg-[#2C2416]/20 text-[#2C2416]/40 cursor-not-allowed"
+                processing
+                  ? "bg-[#2C2416]/20 text-[#2C2416]/40 cursor-not-allowed"
+                  : "bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8]"
               }`}
             >
               {processing ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   Processing...
-                </>
-              ) : otpStep !== "verified" ? (
-                <>
-                  <Lock className="mr-2 h-4 w-4" />
-                  Verify email to continue
                 </>
               ) : paymentMethod === "cod" ? (
                 <>
@@ -1097,9 +873,7 @@ export function CartDrawer() {
               )}
             </Button>
             <p className="text-[10px] text-center text-[#2C2416]/50 mt-2">
-              {otpStep !== "verified"
-                ? "🔒 Verify your email first to place the order"
-                : paymentMethod === "cod"
+              {paymentMethod === "cod"
                 ? "📦 Pay when delivered · 5-10 day delivery"
                 : paymentMethod === "online"
                 ? "🔒 Razorpay · auto-verified · 5-10 day delivery"
@@ -1109,14 +883,12 @@ export function CartDrawer() {
         </SheetContent>
       </Sheet>
 
-      {/* UPI payment banner — two-step ritual flow, appears after the deep
-          link fires.
-          Step 1: Pay via UPI (deep link one-tap + copyable UPI ID fallback).
-          Step 2: Paste the 12-digit UPI Reference No. that the UPI app shows
-                  after a successful payment. Required — disabled until 12
-                  digits are entered. This is what the founder matches against
-                  their UPI app transaction list. No UTR = no order, which
-                  means no chasing fake "I paid" clicks. */}
+      {/* UPI payment banner — direct UPI, zero friction. Appears after the
+          deep link fires. Customer pays in their UPI app (amount + note
+          pre-filled), comes back, taps "I've Paid — View Order". Done.
+          No UTR, no OTP, no extra steps. Founder verifies the payment by
+          matching the amount + customer name in their UPI app before
+          shipping (customer phone is in the Telegram notification). */}
       {upiOrder && (
         <div className="fixed inset-x-0 bottom-0 z-[200] p-3 sm:p-4">
           <div className="bg-[#1A3D2A] text-[#F4ECD8] rounded-lg max-w-md mx-auto p-4 shadow-2xl">
@@ -1126,12 +898,12 @@ export function CartDrawer() {
                   Paying ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")} via UPI
                 </p>
                 <p className="text-[11px] leading-relaxed text-[#F4ECD8]/80">
-                  Your UPI app should have opened with the amount filled in. Pay, then paste the reference number below.
+                  Your UPI app should have opened with the amount filled in. Pay, then tap &ldquo;I&rsquo;ve Paid&rdquo; below.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => { setUpiOrder(null); setUtrNumber(""); }}
+                onClick={() => setUpiOrder(null)}
                 className="flex-shrink-0 text-[#F4ECD8]/50 hover:text-[#F4ECD8] text-lg leading-none"
                 aria-label="Dismiss"
               >
@@ -1139,97 +911,40 @@ export function CartDrawer() {
               </button>
             </div>
 
-            {/* STEP 1 — Pay via UPI (deep link + copyable ID) */}
-            <div className="mb-3">
-              <p className="text-[9px] tracking-[0.2em] uppercase text-[#B8860B] mb-1.5">
-                Step 1 · Pay
-              </p>
-              <div className="flex gap-2">
-                <a
-                  href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
-                  className="flex-1 text-center bg-[#F4ECD8] text-[#1A3D2A] py-2.5 rounded-sm text-[10px] tracking-[0.15em] uppercase font-medium hover:bg-white transition-colors"
-                >
-                  Open UPI App
-                </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(upiOrder.upiId).then(() => toast.success("UPI ID copied")).catch(() => {});
-                  }}
-                  className="flex-1 text-center border border-[#F4ECD8]/30 text-[#F4ECD8] py-2.5 rounded-sm text-[10px] tracking-[0.15em] uppercase hover:bg-[#F4ECD8]/10 transition-colors"
-                >
-                  Copy UPI ID
-                </button>
-              </div>
-              <p className="text-[9px] text-[#F4ECD8]/50 mt-1.5 leading-snug font-mono">
-                {upiOrder.upiId} · ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")}
-              </p>
+            <div className="flex gap-2 mb-3">
+              <a
+                href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
+                className="flex-1 text-center border border-[#F4ECD8]/30 text-[#F4ECD8] py-2.5 rounded-sm text-[10px] tracking-[0.15em] uppercase hover:bg-[#F4ECD8]/10 transition-colors"
+              >
+                Re-open UPI App
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(upiOrder.upiId).then(() => toast.success("UPI ID copied")).catch(() => {});
+                }}
+                className="flex-1 text-center border border-[#F4ECD8]/30 text-[#F4ECD8] py-2.5 rounded-sm text-[10px] tracking-[0.15em] uppercase hover:bg-[#F4ECD8]/10 transition-colors"
+              >
+                Copy UPI ID
+              </button>
             </div>
 
-            {/* STEP 2 — Paste the 12-digit UPI Reference No. */}
-            <div className="mb-3">
-              <label className="block text-[9px] tracking-[0.2em] uppercase text-[#B8860B] mb-1.5">
-                Step 2 · UPI Reference No. <span className="text-[#F4ECD8]/60">*</span>
-              </label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={utrNumber}
-                onChange={(e) => setUtrNumber(e.target.value.replace(/[^0-9A-Za-z]/g, "").slice(0, 22))}
-                placeholder="12-digit reference number"
-                autoFocus
-                className="w-full bg-white text-[#1A3D2A] px-3 py-2.5 rounded-sm text-sm font-mono tracking-wide placeholder:text-[#2C2416]/40 focus:outline-none focus:ring-2 focus:ring-[#B8860B]"
-              />
-              <p className="text-[9px] text-[#F4ECD8]/50 mt-1.5 leading-snug">
-                In your UPI app → tap the payment → copy the &ldquo;UPI Ref No.&rdquo; or &ldquo;UTR&rdquo; (usually 12 digits). We verify this before shipping.
-              </p>
-              {utrNumber.length > 0 && utrNumber.length < 8 && (
-                <p className="text-[9px] text-[#B8860B] mt-1 leading-snug">
-                  Keep going — reference numbers are usually 12 digits.
-                </p>
-              )}
-            </div>
-
-            {/* Confirm — disabled until a valid-length reference is entered */}
             <button
               type="button"
-              disabled={utrNumber.length < 8}
               onClick={() => {
                 const orderId = upiOrder.orderId;
-                // Record the UTR on the order so it appears in the founder's
-                // Telegram notification — this is how the founder verifies the
-                // payment actually landed before shipping.
-                fetch("/api/checkout/verify", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    orderId,
-                    razorpayOrderId: null,
-                    razorpayPaymentId: null,
-                    razorpaySignature: null,
-                    paymentMethod: "upi",
-                    utr: utrNumber,
-                  }),
-                }).catch(() => {/* order already created; this just records UTR */});
                 setUpiOrder(null);
-                setUtrNumber("");
                 clear();
                 closeCart();
                 setCheckoutOpen(false);
                 setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
-                setOtpStep("idle");
-                setOtpCode("");
                 setPaymentMethod("upi");
                 toast.success("Order placed! Check your email for confirmation.");
                 router.push(`/order-confirmation?id=${orderId}`);
               }}
-              className={`w-full text-center py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium transition-colors ${
-                utrNumber.length >= 8
-                  ? "bg-[#F4ECD8] text-[#1A3D2A] hover:bg-white"
-                  : "bg-[#F4ECD8]/25 text-[#F4ECD8]/40 cursor-not-allowed"
-              }`}
+              className="w-full text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
             >
-              {utrNumber.length >= 8 ? "Confirm Order →" : "Enter reference no. to confirm"}
+              ✓ I&apos;ve Paid — View Order
             </button>
           </div>
         </div>

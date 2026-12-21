@@ -44,28 +44,6 @@ export const products: Product[] = [
     ],
   },
   {
-    id: "neelam",
-    slug: "neelam",
-    name: "Neelam",
-    subtitle: "Blue Bhring Oil",
-    description:
-      "She sits dark in the bottle — indigo quiet, bhringraj patient. Massaged in, she warms to her work: a deep, slow nourishing, a return to the dark, lustrous hair that feels like your own. Botanical, intentional, rooted in ritual — not in trend.",
-    price: 21900,
-    volume: "100 ml",
-    image: "/products/neelam.jpg",
-    tagline: "Traditional",
-    nights: null,
-    accentFrom: "#3A4D5C",
-    accentTo: "#1F2E3A",
-    ingredients: [
-      "Indigo",
-      "Bhringraj",
-      "Amla",
-      "Brahmi",
-      "Sesame",
-    ],
-  },
-  {
     id: "ojas",
     slug: "ojas",
     name: "Ojas",
