@@ -1,0 +1,259 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Check, X, RefreshCw, Lock, Package, Phone } from "lucide-react";
+
+// Founder-only order verification page. Manual-UPI orders land here in
+// PENDING_CONFIRMATION after the customer taps "I've Paid". Founder checks
+// their UPI app for the matching credit (amount + name), then Confirms or
+// Rejects. Confirmed = blend + ship. Rejected = customer didn't actually pay.
+
+interface AdminOrder {
+  id: string;
+  customerName: string;
+  customerPhone: string;
+  amount: number;
+  paymentMethod: string;
+  status: string;
+  createdAt: string;
+  items: { name: string; quantity: number; price: number }[];
+}
+
+export default function AdminOrdersPage() {
+  const [passcode, setPasscode] = useState("");
+  const [authed, setAuthed] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [acting, setActing] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+
+  const load = useCallback(
+    async (pc: string, all: boolean) => {
+      setLoading(true);
+      try {
+        const url = all ? "/api/admin/orders" : "/api/admin/orders?status=PENDING_CONFIRMATION";
+        const res = await fetch(url, {
+          headers: { "x-admin-passcode": pc },
+        });
+        if (res.status === 401) {
+          setAuthed(false);
+          setAuthError("Wrong passcode");
+          return;
+        }
+        const data = await res.json();
+        setOrders(data.orders || []);
+        setAuthed(true);
+        setAuthError("");
+      } catch {
+        setAuthError("Could not load orders");
+      } finally {
+        setLoading(false);
+      }
+    },
+    []
+  );
+
+  // Auto-refresh the pending queue every 30s so new orders appear on their own.
+  useEffect(() => {
+    if (!authed) return;
+    const timer = setInterval(() => load(passcode, showAll), 30000);
+    return () => clearInterval(timer);
+  }, [authed, passcode, showAll, load]);
+
+  async function act(orderId: string, action: "confirm" | "reject") {
+    setActing(orderId);
+    try {
+      await fetch("/api/admin/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-passcode": passcode },
+        body: JSON.stringify({ orderId, action }),
+      });
+      await load(passcode, showAll);
+    } finally {
+      setActing(null);
+    }
+  }
+
+  // ── Login gate ──
+  if (!authed) {
+    return (
+      <div className="min-h-screen bg-[#F4ECD8] flex items-center justify-center px-5">
+        <div className="max-w-sm w-full text-center">
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-[#1A3D2A] text-[#F4ECD8] mb-5">
+            <Lock className="h-6 w-6" strokeWidth={1.8} />
+          </div>
+          <h1 className="font-[family-name:var(--font-playfair)] text-2xl text-[#2C2416] mb-2">
+            Order verification
+          </h1>
+          <p className="text-xs text-[#2C2416]/60 mb-6">
+            Founder access — confirm payments before orders ship.
+          </p>
+          <input
+            type="password"
+            value={passcode}
+            onChange={(e) => setPasscode(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && load(passcode, showAll)}
+            placeholder="Admin passcode"
+            className="w-full bg-white border border-[#2C2416]/15 px-4 py-3 rounded-sm text-sm text-center focus:outline-none focus:ring-2 focus:ring-[#1A3D2A]/40 mb-3"
+            autoFocus
+          />
+          {authError && (
+            <p className="text-[11px] text-[#B8553C] mb-3">{authError}</p>
+          )}
+          <Button
+            onClick={() => load(passcode, showAll)}
+            disabled={loading || !passcode}
+            className="w-full bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-full py-5 text-[11px] tracking-[0.2em] uppercase"
+          >
+            {loading ? "Checking..." : "Enter"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const pendingCount = orders.filter((o) => o.status === "PENDING_CONFIRMATION").length;
+
+  // ── Orders list ──
+  return (
+    <div className="min-h-screen bg-[#F4ECD8] px-4 sm:px-6 py-10">
+      <div className="max-w-2xl mx-auto">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h1 className="font-[family-name:var(--font-playfair)] text-2xl text-[#2C2416]">
+              {showAll ? "All orders" : "Awaiting payment verification"}
+            </h1>
+            <p className="text-[11px] text-[#2C2416]/60 mt-1">
+              {showAll
+                ? `${orders.length} orders (latest 50)`
+                : pendingCount === 0
+                ? "Queue clear — nothing to verify 🎉"
+                : `${pendingCount} order${pendingCount === 1 ? "" : "s"} to verify`}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              onClick={() => setShowAll(!showAll)}
+              variant="outline"
+              className="bg-white border-[#2C2416]/15 text-[#2C2416] rounded-full px-4 text-[10px] tracking-[0.15em] uppercase"
+            >
+              {showAll ? "Pending only" : "Show all"}
+            </Button>
+            <Button
+              onClick={() => load(passcode, showAll)}
+              variant="outline"
+              className="bg-white border-[#2C2416]/15 text-[#2C2416] rounded-full px-3 text-[10px] tracking-[0.15em] uppercase"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </Button>
+          </div>
+        </div>
+
+        {orders.length === 0 && !loading && (
+          <div className="bg-white rounded-sm p-10 text-center">
+            <Package className="h-10 w-10 text-[#2C2416]/20 mx-auto mb-3" strokeWidth={1.2} />
+            <p className="text-sm text-[#2C2416]/60">
+              {showAll ? "No orders yet." : "No orders waiting for verification."}
+            </p>
+          </div>
+        )}
+
+        <div className="space-y-3">
+          {orders.map((o) => {
+            const isPending = o.status === "PENDING_CONFIRMATION";
+            return (
+              <div
+                key={o.id}
+                className={`bg-white rounded-sm p-4 sm:p-5 border-l-4 ${
+                  isPending
+                    ? "border-l-[#B8860B] shadow-md shadow-[#2C2416]/6"
+                    : o.status === "CONFIRMED" || o.status === "PAID"
+                    ? "border-l-[#7A8450] opacity-80"
+                    : "border-l-[#B8553C] opacity-70"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3 mb-2">
+                  <div>
+                    <p className="text-[9px] tracking-[0.25em] uppercase text-[#2C2416]/40">
+                      {o.id} · {new Date(o.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                    </p>
+                    <p className="font-medium text-[#2C2416] text-sm mt-0.5">
+                      {o.customerName} ·{" "}
+                      <span className="font-[family-name:var(--font-playfair)] text-lg">
+                        ₹{(o.amount / 100).toFixed(0)}
+                      </span>
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[9px] tracking-[0.15em] uppercase px-2 py-1 rounded-full flex-shrink-0 ${
+                      isPending
+                        ? "bg-[#B8860B]/10 text-[#8C6708]"
+                        : o.status === "CONFIRMED" || o.status === "PAID"
+                        ? "bg-[#7A8450]/10 text-[#5C6B3A]"
+                        : "bg-[#B8553C]/10 text-[#B8553C]"
+                    }`}
+                  >
+                    {o.status === "PENDING_CONFIRMATION"
+                      ? "Verify"
+                      : o.status === "CONFIRMED"
+                      ? "Confirmed"
+                      : o.status === "PAID"
+                      ? "Paid"
+                      : o.status === "FAILED"
+                      ? "Not paid"
+                      : o.status}
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-[#2C2416]/70">
+                  {o.items.map((i) => `${i.name} ×${i.quantity}`).join(" · ")}
+                </p>
+
+                {isPending && (
+                  <>
+                    <p className="text-[10px] text-[#2C2416]/50 mt-1.5 leading-snug">
+                      Check your UPI app for a ₹{(o.amount / 100).toFixed(0)} credit from{" "}
+                      <strong>{o.customerName}</strong> around the time above. Found it? Confirm.
+                    </p>
+                    <div className="flex gap-2 mt-3">
+                      <Button
+                        onClick={() => act(o.id, "confirm")}
+                        disabled={acting === o.id}
+                        className="flex-1 bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-full py-4 text-[10px] tracking-[0.15em] uppercase"
+                      >
+                        <Check className="mr-1.5 h-3.5 w-3.5" />
+                        {acting === o.id ? "..." : "Payment received — Confirm"}
+                      </Button>
+                      <Button
+                        onClick={() => act(o.id, "reject")}
+                        disabled={acting === o.id}
+                        variant="outline"
+                        className="bg-white border-[#B8553C]/30 text-[#B8553C] hover:bg-[#B8553C]/5 rounded-full py-4 px-4 text-[10px] tracking-[0.15em] uppercase"
+                      >
+                        <X className="mr-1 h-3.5 w-3.5" />
+                        Not received
+                      </Button>
+                    </div>
+                    <a
+                      href={`tel:${o.customerPhone}`}
+                      className="inline-flex items-center gap-1 text-[10px] text-[#2C2416]/50 hover:text-[#B8553C] mt-2 underline underline-offset-2"
+                    >
+                      <Phone className="h-3 w-3" />
+                      Call {o.customerPhone} if unsure
+                    </a>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <p className="text-center text-[10px] tracking-[0.2em] uppercase text-[#2C2416]/40 mt-10">
+          Founder tools · HAIR LAB.
+        </p>
+      </div>
+    </div>
+  );
+}

@@ -65,11 +65,12 @@ function formatOrderMessage(order: Order): string {
   const shippingLabel = order.shipping === 0 ? "FREE" : `₹${(order.shipping / 100).toFixed(0)}`;
   const codLabel = order.codFee > 0 ? `+ ₹${(order.codFee / 100).toFixed(0)} COD` : "";
 
-  // UPI orders need manual verification — show the UTR prominently so the
-  // founder can check it in their UPI app before shipping.
+  // UPI orders are NOT confirmed yet — the founder must verify the payment
+  // in their UPI app (match amount + customer name), then confirm at
+  // /admin/orders. Only then does the order become CONFIRMED and ship.
   const utrBlock =
     order.paymentMethod === "upi"
-      ? `\n\n⚠️ VERIFY BEFORE SHIPPING:\nUTR: <code>${order.utr || "NOT PROVIDED"}</code>\nCheck this UTR in your UPI app. If no matching credit found, DO NOT ship — contact customer on ${order.customerPhone}.`
+      ? `\n\n⚠️ NOT CONFIRMED YET — VERIFY BEFORE SHIPPING:\nNo UTR collected (direct UPI). Match this order by:\n• Amount: ₹${(order.amount / 100).toFixed(0)}\n• Customer name: ${order.customerName}\n• Placed: ${new Date(order.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}\n\nFound the credit in your UPI app? Confirm here: hairlab.one/admin/orders\nNo matching credit? DO NOT ship — call ${order.customerPhone}.`
       : "";
 
   return `🛒 NEW ORDER — HAIR LAB.

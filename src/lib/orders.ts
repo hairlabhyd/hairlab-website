@@ -111,6 +111,22 @@ export async function getOrder(id: string): Promise<Order | undefined> {
   return toOrder(order);
 }
 
+// Founder-facing order list for /admin/orders — newest first, optional
+// status filter. Used to verify manual-UPI payments before confirming.
+export async function listOrders(
+  status?: Order["status"],
+  limit = 50
+): Promise<Order[]> {
+  const db = await getDb();
+  const rows = await db.order.findMany({
+    where: status ? { status } : undefined,
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    include: { items: true },
+  });
+  return rows.map(toOrder);
+}
+
 function toOrder(row: any): Order {
   return {
     id: row.id,

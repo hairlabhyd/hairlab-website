@@ -4,13 +4,14 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Check, ArrowRight, Phone, MessageCircle, Package } from "lucide-react";
+import { Check, ArrowRight, Phone, MessageCircle, Package, Clock, XCircle } from "lucide-react";
 
 interface OrderInfo {
   id: string;
   amount: number;
   paymentMethod: string;
   customerName: string;
+  status: string;
   items: { name: string; quantity: number; price: number }[];
 }
 
@@ -79,25 +80,63 @@ function OrderConfirmationContent() {
   }
 
   const isCod = order.paymentMethod === "cod";
+  // Blinkit-style honesty: a manual-UPI order is NOT confirmed until the
+  // founder verifies the payment in their UPI app (status flips from
+  // PENDING_CONFIRMATION -> CONFIRMED). Never show "Payment received"
+  // for a payment we haven't actually verified.
+  const isVerifying = !isCod && order.status === "PENDING_CONFIRMATION";
+  const isFailed = order.status === "FAILED";
 
   return (
     <div className="min-h-screen bg-[#F4ECD8] flex items-center justify-center px-5 py-12">
       <div className="max-w-lg w-full">
-        {/* Success header */}
+        {/* Status header */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#7A8450] text-[#F4ECD8] mb-5">
-            <Check className="h-8 w-8" strokeWidth={2} />
-          </div>
-          <h1 className="font-[family-name:var(--font-playfair)] text-3xl sm:text-4xl text-[#2C2416] leading-tight">
-            Your ritual begins
-            <br />
-            <span className="italic text-[#B8553C]">tonight.</span>
-          </h1>
-          <p className="mt-4 text-[#2C2416]/70 leading-relaxed">
-            {isCod
-              ? "Order confirmed. Pay when it arrives (5-10 days)."
-              : "Payment received. We're hand-blending your bottle now."}
-          </p>
+          {isVerifying ? (
+            <>
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#B8860B] text-[#F4ECD8] mb-5">
+                <Clock className="h-8 w-8" strokeWidth={2} />
+              </div>
+              <h1 className="font-[family-name:var(--font-playfair)] text-3xl sm:text-4xl text-[#2C2416] leading-tight">
+                Order received.
+                <br />
+                <span className="italic text-[#B8860B]">Verifying payment.</span>
+              </h1>
+              <p className="mt-4 text-[#2C2416]/70 leading-relaxed">
+                We&apos;ve received your order. Once we verify the payment in our UPI account, your order is confirmed and hand-blending begins — usually within a few hours.
+              </p>
+            </>
+          ) : isFailed ? (
+            <>
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#B8553C] text-[#F4ECD8] mb-5">
+                <XCircle className="h-8 w-8" strokeWidth={2} />
+              </div>
+              <h1 className="font-[family-name:var(--font-playfair)] text-3xl sm:text-4xl text-[#2C2416] leading-tight">
+                Payment couldn&apos;t
+                <br />
+                <span className="italic text-[#B8553C]">be verified.</span>
+              </h1>
+              <p className="mt-4 text-[#2C2416]/70 leading-relaxed">
+                We couldn&apos;t match this payment in our UPI account. If you&apos;ve already paid, message us on WhatsApp with your order ID and we&apos;ll sort it out right away.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#7A8450] text-[#F4ECD8] mb-5">
+                <Check className="h-8 w-8" strokeWidth={2} />
+              </div>
+              <h1 className="font-[family-name:var(--font-playfair)] text-3xl sm:text-4xl text-[#2C2416] leading-tight">
+                Your ritual begins
+                <br />
+                <span className="italic text-[#B8553C]">tonight.</span>
+              </h1>
+              <p className="mt-4 text-[#2C2416]/70 leading-relaxed">
+                {isCod
+                  ? "Order confirmed. Pay when it arrives (5-10 days)."
+                  : "Payment received. We're hand-blending your bottle now."}
+              </p>
+            </>
+          )}
         </div>
 
         {/* Order details card */}
@@ -130,7 +169,7 @@ function OrderConfirmationContent() {
                 Total
               </p>
               <p className="text-[11px] text-[#2C2416]/50 mt-1">
-                {isCod ? "Pay on delivery" : "Paid online"}
+                {isCod ? "Pay on delivery" : isVerifying ? "Verifying payment" : "Paid online"}
               </p>
             </div>
             <span className="font-[family-name:var(--font-playfair)] text-3xl text-[#2C2416]">
@@ -156,22 +195,28 @@ function OrderConfirmationContent() {
             What happens next
           </p>
           <ol className="space-y-2 text-sm">
-            <li className="flex items-start gap-2">
-              <span className="text-[#B8860B] font-bold">1.</span>
-              <span>We hand-blend your order (1-2 days)</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-[#B8860B] font-bold">2.</span>
-              <span>Packed + shipped via courier</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-[#B8860B] font-bold">3.</span>
-              <span>Tracking info sent to your email</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-[#B8860B] font-bold">4.</span>
-              <span>{isCod ? "Pay when delivered (5-10 days)" : "Delivered to your door (5-10 days)"}</span>
-            </li>
+            {(isVerifying
+              ? [
+                  "We verify your payment (usually a few hours)",
+                  "We hand-blend your order (1-2 days)",
+                  "Packed + shipped via courier",
+                  "Tracking info sent to your email",
+                  "Delivered to your door (5-10 days)",
+                ]
+              : [
+                  "We hand-blend your order (1-2 days)",
+                  "Packed + shipped via courier",
+                  "Tracking info sent to your email",
+                  isCod
+                    ? "Pay when delivered (5-10 days)"
+                    : "Delivered to your door (5-10 days)",
+                ]
+            ).map((step, i) => (
+              <li key={i} className="flex items-start gap-2">
+                <span className="text-[#B8860B] font-bold">{i + 1}.</span>
+                <span>{step}</span>
+              </li>
+            ))}
           </ol>
         </div>
 

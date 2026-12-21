@@ -939,7 +939,7 @@ export function CartDrawer() {
                 setCheckoutOpen(false);
                 setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
                 setPaymentMethod("upi");
-                toast.success("Order placed! Check your email for confirmation.");
+                toast.success("Order received! We'll confirm once your payment is verified.");
                 router.push(`/order-confirmation?id=${orderId}`);
               }}
               className="w-full text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
