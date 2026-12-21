@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { updateOrder, getOrder } from "@/lib/orders";
+import { updateOrder, getOrder, claimOrderPaid } from "@/lib/orders";
 import { sendOrderNotifications } from "@/lib/notifications";
+import { notifyCustomerWhatsApp } from "@/lib/whatsapp";
 import { z } from "zod";
 
 const VerifySchema = z.object({
@@ -49,25 +50,20 @@ export async function GET(req: NextRequest) {
     if (internalOrderId) {
       const internalOrder = await getOrder(internalOrderId);
       if (internalOrder) {
-        // Idempotency: the Razorpay webhook may have confirmed this
-        // payment already (webhook and browser redirect race each
-        // other). Never double-confirm or double-notify.
-        const alreadyPaid =
-          internalOrder.status === "PAID" ||
-          internalOrder.status === "CONFIRMED" ||
-          internalOrder.status === "SHIPPED";
+        // Atomic claim: the Razorpay webhook races this redirect —
+        // whoever claims first confirms, the loser no-ops. Guarantees
+        // exactly one set of notifications (Telegram/email/WhatsApp).
+        const claimed = await claimOrderPaid(internalOrderId, {
+          razorpayOrderId: razorpay_order_id,
+          razorpayPaymentId: razorpay_payment_id,
+          razorpaySignature: razorpay_signature,
+        });
 
-        if (!alreadyPaid) {
-          const updated = await updateOrder(internalOrderId, {
-            razorpayOrderId: razorpay_order_id,
-            razorpayPaymentId: razorpay_payment_id,
-            razorpaySignature: razorpay_signature,
-            status: "PAID",
-            paymentMethod: "online",
-          });
-
-          // Send notifications
+        if (claimed) {
+          const updated = await getOrder(internalOrderId);
           await sendOrderNotifications(updated || internalOrder);
+          // Real-time customer WhatsApp: payment verified, order confirmed
+          await notifyCustomerWhatsApp(updated || internalOrder, "confirmed");
         }
       }
     }
@@ -117,6 +113,8 @@ export async function POST(req: NextRequest) {
       // Send notifications (email + WhatsApp + Telegram — whichever are configured)
       const notifResults = await sendOrderNotifications(updated || internalOrder);
       console.log("📱 COD order notifications:", notifResults);
+      // Real-time customer WhatsApp: order confirmed, pay on delivery
+      await notifyCustomerWhatsApp(updated || internalOrder, "confirmed_cod");
 
       return NextResponse.json({
         success: true,
@@ -143,6 +141,8 @@ export async function POST(req: NextRequest) {
 
       const notifResults = await sendOrderNotifications(updated || internalOrder);
       console.log("📱 UPI order notifications:", notifResults);
+      // Real-time customer WhatsApp: order received, verifying payment
+      await notifyCustomerWhatsApp(updated || internalOrder, "received");
 
       return NextResponse.json({
         success: true,
@@ -215,17 +215,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const updated = await updateOrder(data.orderId, {
+    // Atomic claim — the Razorpay webhook races this redirect. Whoever
+    // claims first confirms; the loser returns idempotent, so exactly
+    // one "confirmed" WhatsApp + one notification set ever fires.
+    const claimed = await claimOrderPaid(data.orderId, {
       razorpayOrderId: data.razorpayOrderId,
       razorpayPaymentId: data.razorpayPaymentId,
       razorpaySignature: data.razorpaySignature,
-      status: "PAID",
-      paymentMethod: "online",
     });
+
+    if (!claimed) {
+      return NextResponse.json({
+        success: true,
+        orderId: data.orderId,
+        status: "PAID",
+        idempotent: true,
+      });
+    }
+
+    const updated = await getOrder(data.orderId);
 
     // Send notifications (email + WhatsApp + Telegram — whichever are configured)
     const notifResults = await sendOrderNotifications(updated || internalOrder);
     console.log("📱 Paid order notifications:", notifResults);
+    // Real-time customer WhatsApp: payment verified, order confirmed
+    await notifyCustomerWhatsApp(updated || internalOrder, "confirmed");
 
     return NextResponse.json({
       success: true,

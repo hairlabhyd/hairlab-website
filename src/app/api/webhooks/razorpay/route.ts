@@ -3,8 +3,11 @@ import crypto from "crypto";
 import {
   getOrderByRazorpayId,
   updateOrder,
+  getOrder,
+  claimOrderPaid,
 } from "@/lib/orders";
 import { sendOrderNotifications } from "@/lib/notifications";
+import { notifyCustomerWhatsApp } from "@/lib/whatsapp";
 
 // ─────────────────────────────────────────────────────────────────
 // BLINKIT MECHANISM: server-to-server payment webhook.
@@ -98,19 +101,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, idempotent: true });
     }
 
-    const updated = await updateOrder(order.id, {
+    // Atomic claim — the browser redirect races this webhook. Exactly one
+    // of them wins the CREATED|FAILED -> PAID transition, so exactly one
+    // notification set (Telegram/email/WhatsApp) fires.
+    const claimed = await claimOrderPaid(order.id, {
+      razorpayOrderId: razorpayOrderId,
       razorpayPaymentId: payment?.id || null,
-      status: "PAID",
-      paymentMethod: "online",
     });
+
+    if (!claimed) {
+      return NextResponse.json({ ok: true, idempotent: true });
+    }
+
+    const updated = await getOrder(order.id);
 
     console.log(
       `✅ Razorpay webhook: order ${order.id} PAID (${payment?.id || "no payment id"}) — ₹${(order.amount / 100).toFixed(0)} from ${order.customerName}`
     );
 
-    // Email + Telegram + WhatsApp — same notifications as the redirect
-    // verify path. Only fires once thanks to the idempotency check.
+    // Email + Telegram — the founder's "money landed, ship it" ping.
     await sendOrderNotifications(updated || order);
+    // Real-time customer WhatsApp: payment verified, order confirmed.
+    await notifyCustomerWhatsApp(updated || order, "confirmed");
 
     return NextResponse.json({ ok: true, status: "PAID" });
   }
