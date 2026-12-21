@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Check, X, RefreshCw, Lock, Package, Phone } from "lucide-react";
+import { Check, X, RefreshCw, Lock, Package, Phone, Truck } from "lucide-react";
 
 // Founder-only order verification page. Manual-UPI orders land here in
 // PENDING_CONFIRMATION after the customer taps "I've Paid". Founder checks
@@ -190,7 +190,7 @@ export default function AdminOrdersPage() {
                     className={`text-[9px] tracking-[0.15em] uppercase px-2 py-1 rounded-full flex-shrink-0 ${
                       isPending
                         ? "bg-[#B8860B]/10 text-[#8C6708]"
-                        : o.status === "CONFIRMED" || o.status === "PAID"
+                        : o.status === "CONFIRMED" || o.status === "PAID" || o.status === "SHIPPED"
                         ? "bg-[#7A8450]/10 text-[#5C6B3A]"
                         : "bg-[#B8553C]/10 text-[#B8553C]"
                     }`}
@@ -201,6 +201,8 @@ export default function AdminOrdersPage() {
                       ? "Confirmed"
                       : o.status === "PAID"
                       ? "Paid"
+                      : o.status === "SHIPPED"
+                      ? "Shipped"
                       : o.status === "FAILED"
                       ? "Not paid"
                       : o.status}
@@ -210,6 +212,25 @@ export default function AdminOrdersPage() {
                 <p className="text-[11px] text-[#2C2416]/70">
                   {o.items.map((i) => `${i.name} ×${i.quantity}`).join(" · ")}
                 </p>
+
+                {/* Verified + ready to go — hand it to the courier, then mark
+                    shipped so the customer's tracking page flips live. */}
+                {(o.status === "CONFIRMED" || o.status === "PAID") && (
+                  <div className="flex items-center justify-between gap-2 mt-3">
+                    <p className="text-[10px] text-[#2C2416]/50 leading-snug">
+                      Payment verified. Blend, pack, courier — then tap below.
+                    </p>
+                    <Button
+                      onClick={() => act(o.id, "ship")}
+                      disabled={acting === o.id}
+                      variant="outline"
+                      className="bg-white border-[#7A8450]/40 text-[#5C6B3A] hover:bg-[#7A8450]/5 rounded-full py-3 px-4 text-[10px] tracking-[0.15em] uppercase flex-shrink-0"
+                    >
+                      <Truck className="mr-1.5 h-3.5 w-3.5" />
+                      {acting === o.id ? "..." : "Mark shipped"}
+                    </Button>
+                  </div>
+                )}
 
                 {isPending && (
                   <>

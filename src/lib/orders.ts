@@ -32,7 +32,7 @@ export interface Order {
   paymentMethod: "online" | "cod" | "upi";
   utr?: string;
   currency: string;
-  status: "CREATED" | "PAID" | "FAILED" | "PENDING_CONFIRMATION" | "CONFIRMED";
+  status: "CREATED" | "PAID" | "FAILED" | "PENDING_CONFIRMATION" | "CONFIRMED" | "SHIPPED";
   createdAt: string;
   items: OrderItem[];
 }

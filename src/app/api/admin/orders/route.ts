@@ -17,7 +17,7 @@ function isAuthorized(req: NextRequest): boolean {
 
 const ActionSchema = z.object({
   orderId: z.string().min(1),
-  action: z.enum(["confirm", "reject"]),
+  action: z.enum(["confirm", "reject", "ship"]),
 });
 
 // Small Telegram ping so the founder has a record of the verification.
@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
     "FAILED",
     "PENDING_CONFIRMATION",
     "CONFIRMED",
+    "SHIPPED",
   ];
   const status = valid.includes(statusParam as Order["status"])
     ? (statusParam as Order["status"])
@@ -84,6 +85,16 @@ export async function POST(req: NextRequest) {
       `✅ PAYMENT VERIFIED — order <b>${orderId}</b>\n${order.customerName} · ₹${(order.amount / 100).toFixed(0)}\nStatus: CONFIRMED — safe to blend + ship.`
     );
     return NextResponse.json({ ok: true, status: "CONFIRMED" });
+  }
+
+  // ship — blend done, handed to courier. Customer's tracking page flips
+  // to "Shipped" live (it polls every 10s).
+  if (action === "ship") {
+    await updateOrder(orderId, { status: "SHIPPED" });
+    await pingTelegram(
+      `🚚 SHIPPED — order <b>${orderId}</b>\n${order.customerName} · ₹${(order.amount / 100).toFixed(0)}\nStatus: SHIPPED — customer's tracking page updated.`
+    );
+    return NextResponse.json({ ok: true, status: "SHIPPED" });
   }
 
   // reject — payment never landed. Order marked FAILED so it clearly

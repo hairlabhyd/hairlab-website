@@ -30,6 +30,14 @@ export async function GET(
       items: order.items,
       status: order.status,
       createdAt: order.createdAt,
+      // UPI deep-link details so the tracking page can offer a
+      // "Complete payment" button for orders still awaiting verification.
+      upiId:
+        order.paymentMethod === "upi"
+          ? process.env.HAIRLAB_UPI_ID || "hairlabhyd@okaxis"
+          : undefined,
+      upiPayee:
+        order.paymentMethod === "upi" ? "HAIR LAB." : undefined,
     });
   } catch (e) {
     console.error("❌ /api/orders/[id] error:", e);

@@ -4,7 +4,16 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Check, ArrowRight, Phone, MessageCircle, Package, Clock, XCircle } from "lucide-react";
+import {
+  Check,
+  Phone,
+  MessageCircle,
+  Package,
+  Clock,
+  XCircle,
+  Truck,
+  Sparkles,
+} from "lucide-react";
 
 interface OrderInfo {
   id: string;
@@ -13,7 +22,16 @@ interface OrderInfo {
   customerName: string;
   status: string;
   items: { name: string; quantity: number; price: number }[];
+  upiId?: string;
+  upiPayee?: string;
 }
+
+// Blinkit-style live tracking: the page polls the order every 10 seconds,
+// so the moment the founder verifies the payment at /admin/orders, this
+// screen flips from amber "Verifying payment" to green "Confirmed" on its
+// own — no refresh, no email wait. This is the Blinkit behaviour: the
+// order page IS the source of truth.
+const POLL_MS = 10000;
 
 function OrderConfirmationContent() {
   const searchParams = useSearchParams();
@@ -27,21 +45,30 @@ function OrderConfirmationContent() {
       return;
     }
 
+    let cancelled = false;
+
     async function fetchOrder() {
       try {
-        const res = await fetch(`/api/orders/${orderId}`);
-        if (res.ok) {
+        const res = await fetch(`/api/orders/${orderId}`, {
+          cache: "no-store",
+        });
+        if (res.ok && !cancelled) {
           const data = await res.json();
           setOrder(data);
         }
       } catch (e) {
         console.error("Could not fetch order:", e);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
 
     fetchOrder();
+    const timer = setInterval(fetchOrder, POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [orderId]);
 
   if (loading) {
@@ -86,6 +113,45 @@ function OrderConfirmationContent() {
   // for a payment we haven't actually verified.
   const isVerifying = !isCod && order.status === "PENDING_CONFIRMATION";
   const isFailed = order.status === "FAILED";
+  const isShipped = order.status === "SHIPPED";
+  const isPaidConfirmed =
+    order.status === "CONFIRMED" || order.status === "PAID" || isShipped;
+
+  // ── Status tracker (Blinkit-style stepper) ──
+  // Each node: label, state done | active | todo, icon.
+  const tracker = isFailed
+    ? null
+    : isCod
+    ? [
+        { label: "Order confirmed", state: "done" as const, icon: Check },
+        { label: "Hand-blending (1-2 days)", state: "active" as const, icon: Sparkles },
+        { label: "Shipped", state: isShipped ? ("done" as const) : ("todo" as const), icon: Truck },
+        { label: "Delivered — pay on arrival (5-10 days)", state: "todo" as const, icon: Package },
+      ]
+    : [
+        {
+          label: isVerifying ? "Verifying payment" : "Payment verified",
+          state: isVerifying ? ("active" as const) : ("done" as const),
+          icon: isVerifying ? Clock : Check,
+        },
+        {
+          label: "Hand-blending (1-2 days)",
+          state: isPaidConfirmed ? ("active" as const) : ("todo" as const),
+          icon: Sparkles,
+        },
+        {
+          label: "Shipped",
+          state: isShipped ? ("done" as const) : ("todo" as const),
+          icon: Truck,
+        },
+        { label: "Delivered (5-10 days)", state: "todo" as const, icon: Package },
+      ];
+
+  // UPI deep link for the "Complete payment" card (pending orders only).
+  const upiDeepLink =
+    isVerifying && order.upiId
+      ? `upi://pay?pa=${encodeURIComponent(order.upiId)}&pn=${encodeURIComponent(order.upiPayee || "HAIR LAB.")}&am=${Math.round(order.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + order.id.split("_").pop())}`
+      : null;
 
   return (
     <div className="min-h-screen bg-[#F4ECD8] flex items-center justify-center px-5 py-12">
@@ -103,7 +169,7 @@ function OrderConfirmationContent() {
                 <span className="italic text-[#B8860B]">Verifying payment.</span>
               </h1>
               <p className="mt-4 text-[#2C2416]/70 leading-relaxed">
-                We&apos;ve received your order. Once we verify the payment in our UPI account, your order is confirmed and hand-blending begins — usually within a few hours.
+                We&apos;ve received your order. Once we verify the payment in our UPI account, your order is confirmed and hand-blending begins — usually within a few hours. This page updates live.
               </p>
             </>
           ) : isFailed ? (
@@ -139,6 +205,26 @@ function OrderConfirmationContent() {
           )}
         </div>
 
+        {/* Complete payment — for pending UPI orders. The customer may have
+            dismissed the cart banner without paying; offer the deep link
+            again so they can finish right here. */}
+        {upiDeepLink && (
+          <div className="bg-[#1A3D2A] text-[#F4ECD8] rounded-sm p-5 mb-6">
+            <p className="text-[10px] tracking-[0.3em] uppercase text-[#B8860B] mb-1">
+              Complete payment
+            </p>
+            <p className="text-sm text-[#F4ECD8]/80 leading-relaxed mb-3">
+              Pay ₹{(order.amount / 100).toFixed(0)} to confirm your order. Your UPI app opens with the amount filled in — once you pay, we verify and this page turns green.
+            </p>
+            <a
+              href={upiDeepLink}
+              className="block text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
+            >
+              Pay ₹{(order.amount / 100).toFixed(0)} via UPI
+            </a>
+          </div>
+        )}
+
         {/* Order details card */}
         <div className="bg-white rounded-sm shadow-lg shadow-[#2C2416]/8 p-6 sm:p-8 mb-6">
           <div className="flex items-center justify-between pb-4 border-b border-[#2C2416]/10">
@@ -169,7 +255,11 @@ function OrderConfirmationContent() {
                 Total
               </p>
               <p className="text-[11px] text-[#2C2416]/50 mt-1">
-                {isCod ? "Pay on delivery" : isVerifying ? "Verifying payment" : "Paid online"}
+                {isCod
+                  ? "Pay on delivery"
+                  : isVerifying
+                  ? "Verifying payment"
+                  : "Paid online"}
               </p>
             </div>
             <span className="font-[family-name:var(--font-playfair)] text-3xl text-[#2C2416]">
@@ -189,36 +279,57 @@ function OrderConfirmationContent() {
           </p>
         </div>
 
-        {/* Next steps */}
-        <div className="bg-[#1A3D2A] text-[#F4ECD8] rounded-sm p-5 mb-6">
-          <p className="text-[10px] tracking-[0.3em] uppercase text-[#B8860B] mb-3">
-            What happens next
-          </p>
-          <ol className="space-y-2 text-sm">
-            {(isVerifying
-              ? [
-                  "We verify your payment (usually a few hours)",
-                  "We hand-blend your order (1-2 days)",
-                  "Packed + shipped via courier",
-                  "Tracking info sent to your email",
-                  "Delivered to your door (5-10 days)",
-                ]
-              : [
-                  "We hand-blend your order (1-2 days)",
-                  "Packed + shipped via courier",
-                  "Tracking info sent to your email",
-                  isCod
-                    ? "Pay when delivered (5-10 days)"
-                    : "Delivered to your door (5-10 days)",
-                ]
-            ).map((step, i) => (
-              <li key={i} className="flex items-start gap-2">
-                <span className="text-[#B8860B] font-bold">{i + 1}.</span>
-                <span>{step}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
+        {/* Blinkit-style live status tracker */}
+        {tracker && (
+          <div className="bg-white rounded-sm shadow-lg shadow-[#2C2416]/8 p-6 mb-6">
+            <p className="text-[10px] tracking-[0.3em] uppercase text-[#2C2416]/60 mb-5">
+              Order status · updates live
+            </p>
+            <div className="space-y-0">
+              {tracker.map((node, i) => {
+                const isLast = i === tracker.length - 1;
+                const Icon = node.icon;
+                return (
+                  <div key={i} className="flex gap-3">
+                    {/* Rail + node */}
+                    <div className="flex flex-col items-center">
+                      <div
+                        className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ${
+                          node.state === "done"
+                            ? "bg-[#7A8450] text-[#F4ECD8]"
+                            : node.state === "active"
+                            ? "bg-[#B8860B] text-[#F4ECD8] animate-pulse"
+                            : "bg-[#2C2416]/8 text-[#2C2416]/30"
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" strokeWidth={2.2} />
+                      </div>
+                      {!isLast && (
+                        <div
+                          className={`w-0.5 flex-1 min-h-[26px] my-0.5 ${
+                            node.state === "done" ? "bg-[#7A8450]" : "bg-[#2C2416]/10"
+                          }`}
+                        />
+                      )}
+                    </div>
+                    {/* Label */}
+                    <p
+                      className={`text-sm leading-tight pb-5 ${
+                        node.state === "done"
+                          ? "text-[#2C2416] font-medium"
+                          : node.state === "active"
+                          ? "text-[#8C6708] font-medium"
+                          : "text-[#2C2416]/45"
+                      }`}
+                    >
+                      {node.label}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Actions */}
         <div className="grid grid-cols-2 gap-3">
