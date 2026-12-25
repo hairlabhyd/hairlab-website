@@ -213,22 +213,38 @@ export default function AdminOrdersPage() {
                   {o.items.map((i) => `${i.name} ×${i.quantity}`).join(" · ")}
                 </p>
 
-                {/* Verified + ready to go — hand it to the courier, then mark
-                    shipped so the customer's tracking page flips live. */}
+                {/* Payment claimed (PAID = customer tapped "I've Paid") or
+                    verified. Cross-check the bank app — "Not paid" vetoes a
+                    fake claim (order -> FAILED + customer gets a WhatsApp),
+                    otherwise hand it to the courier and mark shipped so the
+                    customer's tracking page flips live. */}
                 {(o.status === "CONFIRMED" || o.status === "PAID") && (
                   <div className="flex items-center justify-between gap-2 mt-3">
                     <p className="text-[10px] text-[#2C2416]/50 leading-snug">
-                      Payment verified. Blend, pack, courier — then tap below.
+                      Payment claimed. Cross-check your UPI app, then ship.
                     </p>
-                    <Button
-                      onClick={() => act(o.id, "ship")}
-                      disabled={acting === o.id}
-                      variant="outline"
-                      className="bg-white border-[#7A8450]/40 text-[#5C6B3A] hover:bg-[#7A8450]/5 rounded-full py-3 px-4 text-[10px] tracking-[0.15em] uppercase flex-shrink-0"
-                    >
-                      <Truck className="mr-1.5 h-3.5 w-3.5" />
-                      {acting === o.id ? "..." : "Mark shipped"}
-                    </Button>
+                    <div className="flex gap-2 flex-shrink-0">
+                      {o.status === "PAID" && (
+                        <Button
+                          onClick={() => act(o.id, "reject")}
+                          disabled={acting === o.id}
+                          variant="outline"
+                          className="bg-white border-[#B8553C]/30 text-[#B8553C] hover:bg-[#B8553C]/5 rounded-full py-3 px-3 text-[10px] tracking-[0.15em] uppercase"
+                        >
+                          <X className="mr-1 h-3.5 w-3.5" />
+                          {acting === o.id ? "..." : "Not paid"}
+                        </Button>
+                      )}
+                      <Button
+                        onClick={() => act(o.id, "ship")}
+                        disabled={acting === o.id}
+                        variant="outline"
+                        className="bg-white border-[#7A8450]/40 text-[#5C6B3A] hover:bg-[#7A8450]/5 rounded-full py-3 px-4 text-[10px] tracking-[0.15em] uppercase"
+                      >
+                        <Truck className="mr-1.5 h-3.5 w-3.5" />
+                        {acting === o.id ? "..." : "Mark shipped"}
+                      </Button>
+                    </div>
                   </div>
                 )}
 

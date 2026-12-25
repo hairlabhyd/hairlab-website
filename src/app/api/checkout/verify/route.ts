@@ -126,31 +126,34 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Manual UPI orders — mark as PENDING_CONFIRMATION.
-    // Customer has paid externally and entered the UTR (transaction reference).
-    // Founder verifies the UTR in their UPI app before shipping.
+    // Manual UPI orders — Blinkit/PhonePe flow. The customer taps
+    // "I've Paid" after paying in their UPI app, and the order flips to
+    // PAID ("completed") instantly — no founder gate in the customer's
+    // path. The founder's veto lives in /admin/orders ("Not paid" ->
+    // FAILED + payment-issue WhatsApp), and the Telegram ping shows every
+    // claim with amount + name for a 5-second bank-app cross-check.
     if (data.paymentMethod === "upi") {
       const updated = await updateOrder(data.orderId, {
         razorpayOrderId: null,
         razorpayPaymentId: null,
         razorpaySignature: null,
-        status: "PENDING_CONFIRMATION",
+        status: "PAID",
         paymentMethod: "upi",
         utr: data.utr || undefined,
       });
 
       const notifResults = await sendOrderNotifications(updated || internalOrder);
       console.log("📱 UPI order notifications:", notifResults);
-      // Real-time customer WhatsApp: order received, verifying payment
-      await notifyCustomerWhatsApp(updated || internalOrder, "received");
+      // Real-time customer WhatsApp: payment received, order completed
+      await notifyCustomerWhatsApp(updated || internalOrder, "confirmed");
 
       return NextResponse.json({
         success: true,
         orderId: data.orderId,
-        status: "PENDING_CONFIRMATION",
+        status: "PAID",
         upi: true,
         utr: data.utr || null,
-        message: "Order placed. Awaiting UPI payment confirmation.",
+        message: "Payment received. Order completed.",
         notifications: notifResults,
       });
     }

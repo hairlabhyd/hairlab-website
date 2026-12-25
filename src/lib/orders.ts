@@ -129,12 +129,30 @@ export async function updateOrder(
 
 export async function getOrder(id: string): Promise<Order | undefined> {
   const db = await getDb();
-  const order = await db.order.findUnique({
+  const existing = await db.order.findUnique({
     where: { id },
     include: { items: true },
   });
-  if (!order) return undefined;
-  return toOrder(order);
+
+  // Blinkit behaviour: an unpaid order is INCOMPLETE and dies on its own.
+  // CREATED orders older than 30 minutes flip to FAILED lazily on the next
+  // read (tracking-page poll, admin queue, verify). Payment claims still
+  // work after expiry — claimOrderPaid allows FAILED -> PAID, so a slow
+  // customer who genuinely pays in the 31st minute still completes.
+  if (
+    existing &&
+    existing.status === "CREATED" &&
+    Date.now() - existing.createdAt.getTime() > 30 * 60 * 1000
+  ) {
+    await db.order.updateMany({
+      where: { id, status: "CREATED" },
+      data: { status: "FAILED" },
+    });
+    existing.status = "FAILED";
+  }
+
+  if (!existing) return undefined;
+  return toOrder(existing);
 }
 
 // Find an order by its Razorpay order id — used by the payment webhook,

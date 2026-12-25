@@ -71,6 +71,37 @@ function OrderConfirmationContent() {
     };
   }, [orderId]);
 
+  // "I've Paid" from the complete-payment card: claim the payment (marks
+  // the order PAID = completed) and refresh immediately so the page turns
+  // green without waiting for the next poll.
+  const [marking, setMarking] = useState(false);
+  async function markPaid() {
+    if (!orderId || marking) return;
+    setMarking(true);
+    try {
+      await fetch("/api/checkout/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId,
+          razorpayOrderId: null,
+          razorpayPaymentId: null,
+          razorpaySignature: null,
+          paymentMethod: "upi",
+        }),
+      });
+    } catch {
+      // best-effort — the 10s poll reflects reality regardless
+    }
+    try {
+      const res = await fetch(`/api/orders/${orderId}`, { cache: "no-store" });
+      if (res.ok) setOrder(await res.json());
+    } catch {
+      // ignore — poll will catch up
+    }
+    setMarking(false);
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#F4ECD8] flex items-center justify-center">
@@ -107,11 +138,11 @@ function OrderConfirmationContent() {
   }
 
   const isCod = order.paymentMethod === "cod";
-  // Blinkit-style honesty: a manual-UPI order is NOT confirmed until the
-  // founder verifies the payment in their UPI app (status flips from
-  // PENDING_CONFIRMATION -> CONFIRMED). Never show "Payment received"
-  // for a payment we haven't actually verified.
+  // Blinkit honesty: CREATED = order placed but payment not claimed yet —
+  // the customer-facing "Incomplete" state. Tapping "I've Paid" flips it
+  // to PAID = "Order completed" instantly (PhonePe-style one-tap flow).
   const isVerifying = !isCod && order.status === "PENDING_CONFIRMATION";
+  const isIncomplete = order.status === "CREATED";
   const isFailed = order.status === "FAILED";
   const isShipped = order.status === "SHIPPED";
   const isPaidConfirmed =
@@ -119,7 +150,7 @@ function OrderConfirmationContent() {
 
   // ── Status tracker (Blinkit-style stepper) ──
   // Each node: label, state done | active | todo, icon.
-  const tracker = isFailed
+  const tracker = isFailed || isIncomplete
     ? null
     : isCod
     ? [
@@ -149,7 +180,7 @@ function OrderConfirmationContent() {
 
   // UPI deep link for the "Complete payment" card (pending orders only).
   const upiDeepLink =
-    isVerifying && order.upiId
+    (isVerifying || isIncomplete) && order.upiId
       ? `upi://pay?pa=${encodeURIComponent(order.upiId)}&pn=${encodeURIComponent(order.upiPayee || "HAIR LAB.")}&am=${Math.round(order.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + order.id.split("_").pop())}`
       : null;
 
@@ -158,7 +189,21 @@ function OrderConfirmationContent() {
       <div className="max-w-lg w-full">
         {/* Status header */}
         <div className="text-center mb-8">
-          {isVerifying ? (
+          {isIncomplete ? (
+            <>
+              <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#B8860B] text-[#F4ECD8] mb-5">
+                <Clock className="h-8 w-8" strokeWidth={2} />
+              </div>
+              <h1 className="font-[family-name:var(--font-playfair)] text-3xl sm:text-4xl text-[#2C2416] leading-tight">
+                Order incomplete.
+                <br />
+                <span className="italic text-[#B8860B]">Payment pending.</span>
+              </h1>
+              <p className="mt-4 text-[#2C2416]/70 leading-relaxed">
+                Pay ₹{(order.amount / 100).toFixed(0)} via UPI below — the moment you tap &ldquo;I&rsquo;ve Paid&rdquo;, this order completes. Unpaid orders auto-cancel after 30 minutes.
+              </p>
+            </>
+          ) : isVerifying ? (
             <>
               <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#B8860B] text-[#F4ECD8] mb-5">
                 <Clock className="h-8 w-8" strokeWidth={2} />
@@ -192,9 +237,9 @@ function OrderConfirmationContent() {
                 <Check className="h-8 w-8" strokeWidth={2} />
               </div>
               <h1 className="font-[family-name:var(--font-playfair)] text-3xl sm:text-4xl text-[#2C2416] leading-tight">
-                Your ritual begins
+                Order completed.
                 <br />
-                <span className="italic text-[#B8553C]">tonight.</span>
+                <span className="italic text-[#7A8450]">Your ritual begins tonight.</span>
               </h1>
               <p className="mt-4 text-[#2C2416]/70 leading-relaxed">
                 {isCod
@@ -214,14 +259,30 @@ function OrderConfirmationContent() {
               Complete payment
             </p>
             <p className="text-sm text-[#F4ECD8]/80 leading-relaxed mb-3">
-              Pay ₹{(order.amount / 100).toFixed(0)} to confirm your order. Your UPI app opens with the amount filled in — once you pay, we verify and this page turns green.
+              Pay ₹{(order.amount / 100).toFixed(0)} to complete your order. Your UPI app opens with the amount filled in — pay, come back, tap &ldquo;I&rsquo;ve Paid&rdquo; and this page turns green instantly.
             </p>
-            <a
-              href={upiDeepLink}
-              className="block text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
-            >
-              Pay ₹{(order.amount / 100).toFixed(0)} via UPI
-            </a>
+            <div className="space-y-2">
+              <a
+                href={upiDeepLink.replace("upi://", "phonepe://")}
+                className="block text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
+              >
+                Pay with PhonePe
+              </a>
+              <a
+                href={upiDeepLink}
+                className="block text-center border border-[#F4ECD8]/30 text-[#F4ECD8] py-2.5 rounded-sm text-[10px] tracking-[0.15em] uppercase hover:bg-[#F4ECD8]/10 transition-colors"
+              >
+                Other UPI app (GPay / Paytm)
+              </a>
+              <button
+                type="button"
+                onClick={markPaid}
+                disabled={marking}
+                className="block w-full text-center bg-[#7A8450] text-[#F4ECD8] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-[#5C6B3A] transition-colors disabled:opacity-60"
+              >
+                {marking ? "Completing…" : "✓ I've Paid — Complete Order"}
+              </button>
+            </div>
           </div>
         )}
 

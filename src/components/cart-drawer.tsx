@@ -171,40 +171,25 @@ export function CartDrawer() {
         return;
       }
 
-      // Manual UPI order — fire the UPI deep link INSTANTLY (no overlay screen).
-      // Customer's UPI app opens with amount + payee pre-filled. We mark the
-      // order PENDING_CONFIRMATION and show an inline "I've Paid" button on
-      // the cart itself so the customer can finish without an extra screen.
+      // Manual UPI order — Blinkit/PhonePe flow. The order is created as
+      // CREATED ("incomplete — payment pending") and the UPI deep link
+      // fires INSTANTLY. Only when the customer taps "I've Paid" does the
+      // verify endpoint flip it to PAID ("completed"). Never-paid orders
+      // auto-expire to FAILED after 30 minutes (see lib/orders.ts).
       if (orderData.upi) {
-        const verifyRes = await fetch("/api/checkout/verify", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            orderId: orderData.orderId,
-            razorpayOrderId: null,
-            razorpayPaymentId: null,
-            razorpaySignature: null,
-            paymentMethod: "upi",
-          }),
+        setUpiOrder({
+          orderId: orderData.orderId,
+          upiId: orderData.upiId,
+          upiPayee: orderData.upiPayee,
+          amount: orderData.amount,
         });
+        toast.success("Opening your UPI app…");
 
-        if (verifyRes.ok) {
-          setUpiOrder({
-            orderId: orderData.orderId,
-            upiId: orderData.upiId,
-            upiPayee: orderData.upiPayee,
-            amount: orderData.amount,
-          });
-          toast.success("Opening your UPI app…");
-
-          // Build the deep link and fire it — opens GPay/PhonePe/Paytm with
-          // amount + payee + note pre-filled. Customer just confirms in-app.
-          const amountRupees = Math.round(orderData.amount / 100);
-          const upiString = `upi://pay?pa=${encodeURIComponent(orderData.upiId)}&pn=${encodeURIComponent(orderData.upiPayee)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + orderData.orderId.split("_").pop())}`;
-          window.location.href = upiString;
-        } else {
-          toast.error("Could not place order. Please try again.");
-        }
+        // Build the deep link and fire it — opens PhonePe/GPay/Paytm with
+        // amount + payee + note pre-filled. Customer just confirms in-app.
+        const amountRupees = Math.round(orderData.amount / 100);
+        const upiString = `upi://pay?pa=${encodeURIComponent(orderData.upiId)}&pn=${encodeURIComponent(orderData.upiPayee)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + orderData.orderId.split("_").pop())}`;
+        window.location.href = upiString;
         return;
       }
 
@@ -652,7 +637,7 @@ export function CartDrawer() {
               )}
               {paymentMethod === "upi" && (
                 <p className="text-[10px] text-[#2C2416]/50 mt-2 leading-relaxed italic">
-                  Pay directly to our UPI ID. Tap &ldquo;I&rsquo;ve Paid&rdquo; once done — we verify by amount + name.
+                  Pay with PhonePe / GPay / Paytm. Tap &ldquo;I&rsquo;ve Paid&rdquo; after paying — order completes instantly.
                 </p>
               )}
               {paymentMethod === "cod" && (
@@ -895,10 +880,10 @@ export function CartDrawer() {
             <div className="flex items-start justify-between gap-3 mb-3">
               <div>
                 <p className="text-[9px] tracking-[0.25em] uppercase text-[#B8860B] mb-0.5">
-                  Paying ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")} via UPI
+                  Order incomplete — pay ₹{Math.round(upiOrder.amount / 100).toLocaleString("en-IN")} to complete
                 </p>
                 <p className="text-[11px] leading-relaxed text-[#F4ECD8]/80">
-                  Your UPI app should have opened with the amount filled in. Pay, then tap &ldquo;I&rsquo;ve Paid&rdquo; below.
+                  Your UPI app should have opened with the amount filled in. Pay, come back and tap &ldquo;I&rsquo;ve Paid&rdquo; — your order completes instantly.
                 </p>
               </div>
               <button
@@ -911,12 +896,19 @@ export function CartDrawer() {
               </button>
             </div>
 
+            <a
+              href={`phonepe://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
+              className="block w-full text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors mb-2"
+            >
+              Pay with PhonePe
+            </a>
+
             <div className="flex gap-2 mb-3">
               <a
                 href={`upi://pay?pa=${encodeURIComponent(upiOrder.upiId)}&pn=${encodeURIComponent(upiOrder.upiPayee)}&am=${Math.round(upiOrder.amount / 100)}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + upiOrder.orderId.split("_").pop())}`}
                 className="flex-1 text-center border border-[#F4ECD8]/30 text-[#F4ECD8] py-2.5 rounded-sm text-[10px] tracking-[0.15em] uppercase hover:bg-[#F4ECD8]/10 transition-colors"
               >
-                Re-open UPI App
+                Other UPI App
               </a>
               <button
                 type="button"
@@ -931,20 +923,36 @@ export function CartDrawer() {
 
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 const orderId = upiOrder.orderId;
+                try {
+                  const res = await fetch("/api/checkout/verify", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      orderId,
+                      razorpayOrderId: null,
+                      razorpayPaymentId: null,
+                      razorpaySignature: null,
+                      paymentMethod: "upi",
+                    }),
+                  });
+                  if (!res.ok) throw new Error("verify failed");
+                  toast.success("Order completed 🎉");
+                } catch {
+                  toast.error("Couldn't mark payment — check your order page.");
+                }
                 setUpiOrder(null);
                 clear();
                 closeCart();
                 setCheckoutOpen(false);
                 setForm({ customerName: "", customerEmail: "", customerPhone: "", shippingAddress: "", shippingCity: "", shippingPincode: "", shippingState: "" });
                 setPaymentMethod("upi");
-                toast.success("Order received! We'll confirm once your payment is verified.");
                 router.push(`/order-confirmation?id=${orderId}`);
               }}
               className="w-full text-center bg-[#F4ECD8] text-[#1A3D2A] py-3 rounded-sm text-[11px] tracking-[0.2em] uppercase font-medium hover:bg-white transition-colors"
             >
-              ✓ I&apos;ve Paid — View Order
+              ✓ I&apos;ve Paid — Complete Order
             </button>
           </div>
         </div>
