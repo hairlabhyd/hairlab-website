@@ -20,6 +20,53 @@ interface AdminOrder {
   items: { name: string; quantity: number; price: number }[];
 }
 
+// Shape returned by /api/admin/settings — booleans only, plus the public
+// UPI VPA so the founder can verify payments go to the right account.
+interface SystemSettings {
+  upi: { configured: boolean; vpa: string };
+  telegram: { configured: boolean };
+  whatsapp: { configured: boolean };
+  razorpay: { configured: boolean; webhookSecret: boolean };
+  email: { configured: boolean };
+}
+
+// One green-lights row in the system status panel.
+function StatusRow({
+  ok,
+  label,
+  hint,
+  fix,
+}: {
+  ok: boolean;
+  label: string;
+  hint?: string;
+  fix?: string;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-[#2C2416] flex items-center gap-1.5">
+          <span className={ok ? "text-[#5C6B3A]" : "text-[#B8553C]"}>●</span>
+          {label}
+        </p>
+        {hint && <p className="text-[10px] text-[#2C2416]/50 ml-3.5">{hint}</p>}
+        {!ok && fix && (
+          <p className="text-[10px] text-[#B8553C]/80 ml-3.5 leading-snug">{fix}</p>
+        )}
+      </div>
+      <span
+        className={`text-[9px] tracking-[0.15em] uppercase px-2 py-1 rounded-full flex-shrink-0 ${
+          ok
+            ? "bg-[#7A8450]/10 text-[#5C6B3A]"
+            : "bg-[#B8553C]/10 text-[#B8553C]"
+        }`}
+      >
+        {ok ? "Live" : "Off"}
+      </span>
+    </div>
+  );
+}
+
 export default function AdminOrdersPage() {
   const [passcode, setPasscode] = useState("");
   const [authed, setAuthed] = useState(false);
@@ -28,6 +75,7 @@ export default function AdminOrdersPage() {
   const [loading, setLoading] = useState(false);
   const [acting, setActing] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [settings, setSettings] = useState<SystemSettings | null>(null);
 
   const load = useCallback(
     async (pc: string, all: boolean) => {
@@ -46,6 +94,11 @@ export default function AdminOrdersPage() {
         setOrders(data.orders || []);
         setAuthed(true);
         setAuthError("");
+        // System status panel — which integrations are live right now.
+        fetch("/api/admin/settings", { headers: { "x-admin-passcode": pc } })
+          .then((r) => (r.ok ? r.json() : null))
+          .then(setSettings)
+          .catch(() => {});
       } catch {
         setAuthError("Could not load orders");
       } finally {
@@ -150,6 +203,45 @@ export default function AdminOrdersPage() {
             </Button>
           </div>
         </div>
+
+        {/* System status — which integrations are live. Push the buttons in
+            Meta / Vercel, refresh this page, and the lights go green. Fix
+            hints are inline so nothing has to be guessed. */}
+        {settings && (
+          <div className="bg-white rounded-sm p-4 sm:p-5 mb-5 border border-[#2C2416]/10">
+            <p className="text-[10px] tracking-[0.25em] uppercase text-[#2C2416]/50 mb-3">
+              System status
+            </p>
+            <div className="grid gap-2.5 text-[11px]">
+              <StatusRow
+                ok={settings.upi.configured}
+                label="Direct UPI — customer payments go to:"
+                hint={settings.upi.vpa}
+                fix="Check this is YOUR UPI ID. If not: Vercel → Settings → Environment Variables → set HAIRLAB_UPI_ID, then redeploy."
+              />
+              <StatusRow
+                ok={settings.telegram.configured}
+                label="Telegram alerts — every 'I've Paid' claim pings you"
+                fix="Vercel → Environment Variables → add TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID."
+              />
+              <StatusRow
+                ok={settings.whatsapp.configured}
+                label="WhatsApp — customers get updates from your number"
+                fix="Create the 5 templates in Meta (cheat sheet) → Vercel → add WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID → redeploy."
+              />
+              <StatusRow
+                ok={settings.razorpay.configured}
+                label="Razorpay — optional cards & wallets path"
+                fix="Vercel → Environment Variables → add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET."
+              />
+              <StatusRow
+                ok={settings.email.configured}
+                label="Email order confirmations"
+                fix="Vercel → Environment Variables → add EMAIL_USER + EMAIL_PASS."
+              />
+            </div>
+          </div>
+        )}
 
         {orders.length === 0 && !loading && (
           <div className="bg-white rounded-sm p-10 text-center">
