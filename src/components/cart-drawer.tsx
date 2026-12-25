@@ -71,19 +71,20 @@ export function CartDrawer() {
   const remainingForFree = SHIPPING_FREE_THRESHOLD - subtotal;
 
   // Detect whether Razorpay keys are configured on the backend.
-  // If they are, we surface a premium "Card / UPI / Wallet" option that uses
-  // Razorpay's hosted checkout — auto-verifies payment, zero founder risk,
-  // zero customer friction (no UTR copy-paste). Falls back to manual UPI.
+  // If they are, we surface an optional "Card / Wallet" choice that uses
+  // Razorpay's hosted checkout. We do NOT auto-select it: Razorpay's risk
+  // engine VPN-blocks some genuine customers (iCloud Private Relay false
+  // positives are the #1 complaint), so direct UPI stays the default —
+  // it never touches Razorpay and cannot be VPN-blocked. Razorpay is the
+  // opt-in card path, and any failure inside its modal falls back to the
+  // direct-UPI flow automatically (see fallbackToUpi below).
   useEffect(() => {
     let cancelled = false;
     fetch("/api/checkout/razorpay-status")
       .then((r) => r.json())
       .then((d) => {
         if (cancelled) return;
-        if (d.available) {
-          setRazorpayAvailable(true);
-          setPaymentMethod("online");
-        }
+        if (d.available) setRazorpayAvailable(true);
       })
       .catch(() => {/* not available — stay on manual UPI */});
     return () => { cancelled = true; };
@@ -95,6 +96,48 @@ export function CartDrawer() {
       return;
     }
     setCheckoutOpen(true);
+  }
+
+  // Fire the direct-UPI Blinkit flow for an order: show the "I've Paid"
+  // banner and open the customer's UPI app with amount + payee pre-filled.
+  function openUpiFlow(order: {
+    orderId: string;
+    upiId: string;
+    upiPayee: string;
+    amount: number;
+  }) {
+    setUpiOrder(order);
+    toast.success("Opening your UPI app…");
+
+    const amountRupees = Math.round(order.amount / 100);
+    const upiString = `upi://pay?pa=${encodeURIComponent(order.upiId)}&pn=${encodeURIComponent(order.upiPayee)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + order.orderId.split("_").pop())}`;
+    window.location.href = upiString;
+  }
+
+  // Razorpay escape hatch: VPN-block, bank decline, or dismissal — create
+  // a fresh direct-UPI order for the same cart and open the UPI app. The
+  // abandoned Razorpay order stays CREATED and auto-expires after 30 min
+  // (lib/orders.ts lazy expiry), so nothing dangles for the founder.
+  async function fallbackToUpi(reason: string) {
+    try {
+      const res = await fetch("/api/checkout/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, items, paymentMethod: "upi" }),
+      });
+      if (!res.ok) throw new Error("Could not switch to UPI. Please retry.");
+      const data = await res.json();
+      if (!data.upi) throw new Error("Could not switch to UPI. Please retry.");
+      toast.success(`${reason} — switched to direct UPI.`);
+      openUpiFlow({
+        orderId: data.orderId,
+        upiId: data.upiId,
+        upiPayee: data.upiPayee,
+        amount: data.amount,
+      });
+    } catch (e: any) {
+      toast.error(e.message || "Could not switch to UPI. Please retry.");
+    }
   }
 
   async function handlePayment() {
@@ -177,19 +220,12 @@ export function CartDrawer() {
       // verify endpoint flip it to PAID ("completed"). Never-paid orders
       // auto-expire to FAILED after 30 minutes (see lib/orders.ts).
       if (orderData.upi) {
-        setUpiOrder({
+        openUpiFlow({
           orderId: orderData.orderId,
           upiId: orderData.upiId,
           upiPayee: orderData.upiPayee,
           amount: orderData.amount,
         });
-        toast.success("Opening your UPI app…");
-
-        // Build the deep link and fire it — opens PhonePe/GPay/Paytm with
-        // amount + payee + note pre-filled. Customer just confirms in-app.
-        const amountRupees = Math.round(orderData.amount / 100);
-        const upiString = `upi://pay?pa=${encodeURIComponent(orderData.upiId)}&pn=${encodeURIComponent(orderData.upiPayee)}&am=${amountRupees}&cu=INR&tn=${encodeURIComponent("HAIR LAB Order " + orderData.orderId.split("_").pop())}`;
-        window.location.href = upiString;
         return;
       }
 
@@ -245,13 +281,20 @@ export function CartDrawer() {
             },
             modal: {
               ondismiss: () => {
-                toast.error("Payment cancelled. Your order is saved — try again.");
+                // Customer closed the modal (or it errored out) — don't
+                // dead-end them. Land them straight in the direct-UPI flow
+                // (Blinkit style); the abandoned Razorpay order auto-expires.
+                fallbackToUpi("Payment window closed");
                 resolve();
               },
             },
           });
           rzp.on?.("payment.failed", (resp: any) => {
-            toast.error(resp?.error?.description || "Payment failed. Please retry.");
+            // Razorpay risk engine (VPN / iCloud Private Relay blocks, bank
+            // declines) lands here — switch to direct UPI, which never
+            // touches Razorpay and can't be VPN-blocked.
+            toast.error(resp?.error?.description || "Razorpay couldn't process it.");
+            fallbackToUpi("Razorpay issue");
           });
           rzp.open();
         });
@@ -586,10 +629,10 @@ export function CartDrawer() {
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-[#2C2416]">Card / UPI</span>
+                      <span className="text-xs font-medium text-[#2C2416]">Card / Wallet</span>
                       <span className="text-[9px] text-[#5C6B3A] bg-[#5C6B3A]/10 px-1 rounded">SECURE</span>
                     </div>
-                    <p className="text-[10px] text-[#2C2416]/60 mt-1">Razorpay · auto-verified</p>
+                    <p className="text-[10px] text-[#2C2416]/60 mt-1">Razorpay · cards &amp; wallets</p>
                   </button>
                 )}
 
@@ -604,11 +647,9 @@ export function CartDrawer() {
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-medium text-[#2C2416]">UPI Direct</span>
-                    <span className="text-[10px] text-[#5C6B3A]">
-                      {isFreeShipping ? "FREE ship" : "₹59 ship"}
-                    </span>
+                    <span className="text-[9px] text-[#5C6B3A] bg-[#5C6B3A]/10 px-1 rounded">RECOMMENDED</span>
                   </div>
-                  <p className="text-[10px] text-[#2C2416]/60 mt-1">GPay · PhonePe · Paytm</p>
+                  <p className="text-[10px] text-[#2C2416]/60 mt-1">PhonePe · GPay · Paytm — never blocked</p>
                 </button>
 
                 <button
@@ -632,7 +673,7 @@ export function CartDrawer() {
 
               {paymentMethod === "online" && (
                 <p className="text-[10px] text-[#2C2416]/50 mt-2 leading-relaxed italic">
-                  Pay via Razorpay — cards, UPI, netbanking &amp; wallets. Instant, secure, auto-verified.
+                  Pay via Razorpay — cards, netbanking &amp; wallets. If Razorpay flags your network (&ldquo;VPN&rdquo; error), we automatically switch you to direct UPI.
                 </p>
               )}
               {paymentMethod === "upi" && (
