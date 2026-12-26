@@ -24,11 +24,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 1,
     },
     ...productUrls,
-    {
-      url: `${baseUrl}/order-confirmation`,
-      lastModified,
-      changeFrequency: "yearly",
-      priority: 0.3,
-    },
+    // /order-confirmation is intentionally absent: robots.txt disallows
+    // it (it's a post-checkout page, no SEO value), and listing a
+    // disallowed URL in the sitemap triggers a GSC warning.
   ];
 }
