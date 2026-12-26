@@ -69,7 +69,7 @@ Your GSC screen is showing the Domain-property DNS method for `hairlab.one`. You
    - **Value:** `google-site-verification=bCxwKRR0P5W-I-HZyea6ol1N3v3yg1kqux_FWK-IPR8`
    - **TTL:** default (automatic / 30 min is fine)
 4. Save. Wait 5–30 minutes (sometimes up to a day).
-5. Back in GSC press **Verify**. Once verified, go to **Sitemaps** → enter `sitemap.xml` → **Submit**.
+5. Back in GSC press **Verify**. Once verified, go to **Sitemaps** → in the "Add a new sitemap" field type the FULL URL: `https://www.hairlab.one/sitemap.xml` → **Submit**. (This is a Domain property, so it needs the complete URL — a bare `sitemap.xml` triggers "Invalid sitemap address".)
 
 A Domain property verifies every subdomain and both http/https and www/non-www at once — you'll never need to re-verify. Your canonical URLs are `https://www.hairlab.one/...` (the serving domain; apex redirects there), so a Domain property covers everything cleanly.
 
