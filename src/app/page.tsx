@@ -29,6 +29,27 @@ import { AdminModal } from "@/components/admin-modal";
 import { CopyrightTrigger } from "@/components/copyright-trigger";
 import { MobileMenu } from "@/components/mobile-menu";
 import { RitualQuiz } from "@/components/ritual-quiz";
+import type { Metadata } from "next";
+
+// Homepage metadata — overrides the root defaults with the full brand
+// story: name, tagline, the "one stop, full stop" meaning, Hyderabad
+// origin and every signature product name, so Google and AI engines
+// connect all of them to hairlab.one.
+export const metadata: Metadata = {
+  title: "HAIR LAB. | Ancient Luxury, Handcrafted for the Modern Age",
+  description:
+    "HAIR LAB. (Your Hair, Our Lab) — slow-infused botanical haircare handcrafted in Hyderabad. One stop, full stop to your hair worries. Shop Resham, Mane, Neelam, Ojas & Kāru online in India.",
+  alternates: {
+    canonical: "https://hairlab.one",
+  },
+  openGraph: {
+    title: "HAIR LAB. | Ancient Luxury, Handcrafted for the Modern Age",
+    description:
+      "One stop, full stop to your hair worries. Slow-infused botanical haircare handcrafted in Hyderabad — Resham, Mane, Neelam, Ojas & Kāru.",
+    url: "https://hairlab.one",
+    type: "website",
+  },
+};
 
 const INSTAGRAM_URL = "https://www.instagram.com/yourhairourlab/";
 const WHATSAPP_URL = "https://wa.me/917673903617";
@@ -277,7 +298,7 @@ export default function Home() {
               { }
               <img
                 src="/products/mane.jpg"
-                alt="HAIR LAB. handcrafted hair oil"
+                alt="Mane hibiscus hair oil by HAIR LAB. — handcrafted bottle"
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#2C2416]/30 via-transparent to-transparent" />
@@ -347,6 +368,11 @@ export default function Home() {
                 your hair, not following trends.
               </p>
               <p>
+                Why the full stop in our name? It&apos;s the whole promise: one
+                stop, full stop to your hair worries — ancient botanical
+                rituals handcrafted for modern hair.
+              </p>
+              <p>
                 Understanding your hair porosity, its needs, and how it responds
                 to different ingredients can help you make more informed choices
                 for your hair.
@@ -391,7 +417,7 @@ export default function Home() {
               { }
               <img
                 src="/products/mane.jpg"
-                alt="HAIR LAB. product"
+                alt="Mane hibiscus hair oil by HAIR LAB. — slow-infused botanical blend"
                 className="w-full h-full object-cover"
               />
             </div>
@@ -400,7 +426,7 @@ export default function Home() {
                 { }
                 <img
                   src="/products/ojas.jpg"
-                  alt="HAIR LAB. product"
+                  alt="Ojas power mix hair mask powder by HAIR LAB."
                   className="w-full h-full object-cover"
                 />
               </div>
@@ -408,7 +434,7 @@ export default function Home() {
                 { }
                 <img
                   src="/products/karu.jpg"
-                  alt="HAIR LAB. product"
+                  alt="Kāru hand-carved neem wood comb by HAIR LAB."
                   className="w-full h-full object-cover"
                 />
               </div>
@@ -460,11 +486,11 @@ export default function Home() {
                   }}
                 >
                   { }
-                  <img
-                    src={p.image}
-                    alt={`${p.name} — ${p.subtitle}`}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                  />
+              <img
+                src={p.image}
+                alt={`${p.name} ${p.subtitle} by HAIR LAB. — handcrafted in Hyderabad`}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+              />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#2C2416]/40 via-transparent to-transparent" />
 
                   {p.tagline && (
@@ -894,8 +920,9 @@ export default function Home() {
                 className="h-12 sm:h-14 w-auto object-contain mb-4"
               />
               <p className="text-sm text-[#F4ECD8]/60 leading-relaxed max-w-xs">
-                Ancient luxury, handcrafted. Plant-derived, cruelty-free hair care
-                made in small batches, with intention.
+                Ancient luxury, handcrafted for the modern age. Slow-infused
+                botanical haircare made in small batches in Hyderabad — one
+                stop, full stop to your hair worries.
               </p>
               <a
                 href={INSTAGRAM_URL}

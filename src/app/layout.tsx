@@ -17,43 +17,48 @@ const inter = Inter({
   weight: ["300", "400", "500", "600", "700"],
 });
 
+const SITE_URL = "https://hairlab.one";
+const SITE_DESCRIPTION =
+  "HAIR LAB. (Your Hair, Our Lab) — slow-infused botanical haircare handcrafted in Hyderabad. One stop, full stop to your hair worries. Shop Resham, Mane, Neelam, Ojas & Kāru. Ancient luxury, handcrafted for the modern age.";
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://hairlab.one"),
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "HAIR LAB. — Ancient Luxury, Handcrafted",
-    template: "%s · HAIR LAB.",
+    default: "HAIR LAB. | Ancient Luxury, Handcrafted for the Modern Age",
+    template: "%s | HAIR LAB. — Ancient Luxury Haircare.",
   },
-  description:
-    "Handcrafted, plant-derived hair care rooted in Indian ritual. Cold-pressed botanicals, slow infusions, intentional formulas. Shop Mane, Ojas & Kāru. Free shipping above ₹799. COD available pan-India.",
+  description: SITE_DESCRIPTION,
   keywords: [
     "HAIR LAB.",
-    "hair oil",
+    "hairlab.one",
+    "Your Hair, Our Lab",
+    "HairLab One",
+    "ancient luxury haircare",
     "handcrafted hair oil",
-    "bhringraj oil",
-    "botanical hair oil",
-    "Indian hair care ritual",
-    "hair care India",
-    "natural hair oil",
+    "slow infused hair oil",
+    "botanical hair oil India",
     "Ayurvedic hair oil",
-    "hair porosity",
-    "bhringraj hair oil",
-    "amla hair oil",
     "hibiscus hair oil",
+    "indigo hair oil",
     "neem wood comb",
     "hair mask powder",
+    "Resham hair oil",
+    "Mane hibiscus oil",
+    "Neelam indigo oil",
+    "Ojas hair mask",
+    "Kāru neem comb",
     "buy hair oil online India",
     "Hyderabad hair care",
-    "cruelty-free hair care",
-    "plant-derived hair care",
+    "cruelty-free hair care India",
+    "one stop full stop to hair worries",
   ],
-  authors: [{ name: "Sruwa Kesiraju", url: "https://hairlab.one" }],
+  authors: [{ name: "Sruwa Kesiraju", url: SITE_URL }],
   creator: "Sruwa Kesiraju",
   publisher: "HAIR LAB.",
   openGraph: {
-    title: "HAIR LAB. — Ancient Luxury, Handcrafted",
-    description:
-      "Handcrafted, plant-derived hair care rooted in Indian ritual. Cold-pressed botanicals, slow infusions, intentional formulas.",
-    url: "https://hairlab.one",
+    title: "HAIR LAB. | Ancient Luxury, Handcrafted for the Modern Age",
+    description: SITE_DESCRIPTION,
+    url: SITE_URL,
     siteName: "HAIR LAB.",
     type: "website",
     locale: "en_IN",
@@ -62,19 +67,18 @@ export const metadata: Metadata = {
         url: "https://hairlab.one/hairlab-logo-green.png",
         width: 1200,
         height: 400,
-        alt: "HAIR LAB. — Ancient Luxury, Handcrafted",
+        alt: "HAIR LAB. — Ancient Luxury, Handcrafted for the Modern Age",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "HAIR LAB. — Ancient Luxury, Handcrafted",
-    description:
-      "Handcrafted, plant-derived hair care rooted in Indian ritual. Cold-pressed botanicals, slow infusions, intentional formulas.",
+    title: "HAIR LAB. | Ancient Luxury, Handcrafted for the Modern Age",
+    description: SITE_DESCRIPTION,
     images: ["https://hairlab.one/hairlab-logo-green.png"],
   },
   alternates: {
-    canonical: "https://hairlab.one",
+    canonical: SITE_URL,
   },
   robots: {
     index: true,
@@ -89,15 +93,19 @@ export const metadata: Metadata = {
   },
 };
 
-const structuredData = {
+// Organization schema — the brand entity: name, aliases, slogan and the
+// "one stop, full stop" story, so Google and AI engines connect HAIR LAB.
+// (the independent Hyderabad studio) with every way people search for it.
+const organizationJsonLd = {
   "@context": "https://schema.org",
   "@type": "Organization",
   name: "HAIR LAB.",
-  alternateName: "Hair Lab",
+  alternateName: ["HairLab One", "Your Hair, Our Lab"],
   url: "https://hairlab.one",
   logo: "https://hairlab.one/hairlab-logo-green.png",
+  slogan: "Ancient luxury, handcrafted for the modern age.",
   description:
-    "Handcrafted, plant-derived hair care rooted in Indian ritual.",
+    "HAIR LAB. is a slow-infused Indian botanical haircare studio crafting Resham, Mane, Neelam, Ojas and Kāru by hand in Hyderabad — the one stop, and full stop, to your hair worries.",
   founder: {
     "@type": "Person",
     name: "Sruwa Kesiraju",
@@ -122,6 +130,21 @@ const structuredData = {
   ],
 };
 
+// WebSite schema — pairs with the Organization to define the site itself.
+const websiteJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "HAIR LAB.",
+  alternateName: "Your Hair, Our Lab",
+  url: "https://hairlab.one",
+  slogan: "Ancient luxury, handcrafted for the modern age.",
+  publisher: {
+    "@type": "Organization",
+    name: "HAIR LAB.",
+    url: "https://hairlab.one",
+  },
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -131,7 +154,13 @@ export default function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify(structuredData),
+            __html: JSON.stringify(organizationJsonLd),
+          }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(websiteJsonLd),
           }}
         />
         <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>

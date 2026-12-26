@@ -1,8 +1,20 @@
 import { MetadataRoute } from "next";
+import { products } from "@/lib/products";
 
+// Sitemap for Google Search Console. Real URLs only — Google ignores
+// fragment (#) URLs, so homepage sections are not listed separately.
+// Product URLs are generated from the catalog, so Resham & Neelam appear
+// automatically once they're added to src/lib/products.ts.
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://hairlab.one";
   const lastModified = new Date();
+
+  const productUrls: MetadataRoute.Sitemap = products.map((p) => ({
+    url: `${baseUrl}/product/${p.slug}`,
+    lastModified,
+    changeFrequency: "weekly",
+    priority: 0.9,
+  }));
 
   return [
     {
@@ -11,30 +23,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 1,
     },
-    {
-      url: `${baseUrl}/#shop`,
-      lastModified,
-      changeFrequency: "weekly",
-      priority: 0.9,
-    },
-    {
-      url: `${baseUrl}/#story`,
-      lastModified,
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    {
-      url: `${baseUrl}/#herbs`,
-      lastModified,
-      changeFrequency: "monthly",
-      priority: 0.7,
-    },
-    {
-      url: `${baseUrl}/#testimonials`,
-      lastModified,
-      changeFrequency: "weekly",
-      priority: 0.6,
-    },
+    ...productUrls,
     {
       url: `${baseUrl}/order-confirmation`,
       lastModified,
