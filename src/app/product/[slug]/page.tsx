@@ -34,7 +34,12 @@ function productDescription(
   slug: string
 ): string {
   const benefit = productBenefits[slug] || subtitle.toLowerCase();
-  return `Buy ${name}, HAIR LAB.'s handcrafted ${benefit} — slow-infused with Indian botanicals in Hyderabad. Part of the one stop, full stop to your hair worries. Shop ${name} online in India.`;
+  // Vary the connective when the benefit itself starts with "slow-infused"
+  // (Neelam) so the phrase is not doubled in the meta description.
+  const benefitPhrase = benefit.startsWith("slow-infused")
+    ? `${benefit}, hand-blended with Indian botanicals in Hyderabad`
+    : `handcrafted ${benefit} — slow-infused with Indian botanicals in Hyderabad`;
+  return `Buy ${name}, HAIR LAB.'s ${benefitPhrase}. Part of the one stop, full stop to your hair worries. Shop ${name} online in India.`;
 }
 
 export async function generateStaticParams() {

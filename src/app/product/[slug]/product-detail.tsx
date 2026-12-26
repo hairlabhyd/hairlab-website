@@ -71,6 +71,28 @@ const usageGuides: Record<string, { steps: string[]; note: string }> = {
     note:
       "Hand-carved from a single piece of neem wood. Anti-bacterial by nature, no plastic, no lacquer.",
   },
+  resham: {
+    steps: [
+      "Take 2–3 drops — no more — between your palms.",
+      "Apply to the ends and lengths of your hair, never the scalp.",
+      "Smooth over flyaways before bed.",
+      "Sleep. That's the whole ritual.",
+      "Wash out on your regular hair wash day.",
+    ],
+    note:
+      "Silk, for your ends — a weightless night oil with Hemisqualane and a touch of botanical wax for a glassy, sleek finish.",
+  },
+  neelam: {
+    steps: [
+      "Warm 2-3 drops of oil between your palms.",
+      "Part your hair in sections and apply to the scalp first.",
+      "Massage gently, focusing on the crown and temples.",
+      "Leave overnight for deep nourishment.",
+      "Rinse the next morning with a mild cleanser.",
+    ],
+    note:
+      "Crafted with indigo and bhringraj — botanicals traditionally used to help prevent premature greying and support naturally dark, lustrous hair.",
+  },
 };
 
 // Client UI for the product page. The server page.tsx next to this file

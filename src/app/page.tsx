@@ -139,7 +139,7 @@ export default function Home() {
           price: (p.price / 100).toFixed(0),
           priceCurrency: "INR",
           availability: "https://schema.org/InStock",
-          url: "https://hairlab.one#shop",
+          url: `https://hairlab.one/product/${p.slug}`,
         },
       },
     })),
