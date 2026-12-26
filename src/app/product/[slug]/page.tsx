@@ -114,8 +114,13 @@ export default async function ProductPage({ params }: Props) {
     ),
     image: [`https://www.hairlab.one${product.image}`],
     sku: product.id,
+    // @id reference into the site-wide @graph (layout.tsx), so Google
+    // resolves this Product's brand to the same HAIR LAB. Organization
+    // entity — and through it, the founder Person — instead of a
+    // disconnected inline object.
     brand: {
-      "@type": "Brand",
+      "@id": "https://www.hairlab.one/#organization",
+      "@type": "Organization",
       name: "HAIR LAB.",
     },
     offers: {
@@ -126,6 +131,7 @@ export default async function ProductPage({ params }: Props) {
       availability: "https://schema.org/InStock",
       itemCondition: "https://schema.org/NewCondition",
       seller: {
+        "@id": "https://www.hairlab.one/#organization",
         "@type": "Organization",
         name: "HAIR LAB.",
       },
