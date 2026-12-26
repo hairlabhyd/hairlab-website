@@ -93,56 +93,90 @@ export const metadata: Metadata = {
   },
 };
 
-// Organization schema — the brand entity: name, aliases, slogan and the
-// "one stop, full stop" story, so Google and AI engines connect HAIR LAB.
-// (the independent Hyderabad studio) with every way people search for it.
-const organizationJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  name: "HAIR LAB.",
-  alternateName: ["HairLab One", "Your Hair, Our Lab"],
-  url: "https://www.hairlab.one",
-  logo: "https://www.hairlab.one/hairlab-logo-green.png",
-  slogan: "Ancient luxury, handcrafted for the modern age.",
-  description:
-    "HAIR LAB. is a slow-infused Indian botanical haircare studio crafting Resham, Mane, Neelam, Ojas and Kāru by hand in Hyderabad — the one stop, and full stop, to your hair worries.",
-  founder: {
-    "@type": "Person",
-    name: "Sruwa Kesiraju",
-  },
-  address: {
-    "@type": "PostalAddress",
-    addressLocality: "Hyderabad",
-    addressRegion: "Telangana",
-    postalCode: "500029",
-    addressCountry: "IN",
-  },
-  contactPoint: {
-    "@type": "ContactPoint",
-    telephone: "+91-7673903617",
-    email: "hairlabhyd@gmail.com",
-    contactType: "customer service",
-    availableLanguage: ["en", "hi", "te"],
-  },
-  sameAs: [
-    "https://www.instagram.com/yourhairourlab/",
-    "https://yourhairourlab.substack.com/",
-  ],
-};
+// ─── Founder-editable identity links ────────────────────────────────
+// Brand journal on Substack — verified live ("The HAIR LAB. Journal").
+const BRAND_SUBSTACK_URL = "https://yourhairourlab.substack.com/";
+// PLACEHOLDER → your personal / equity-research Substack URL, e.g.
+// "https://<your-handle>.substack.com/". Leave "" until you paste it:
+// the Person node below only includes links that are set, so nothing
+// broken ever ships to production.
+const EQUITY_RESEARCH_SUBSTACK_URL = "";
+// OPTIONAL — your LinkedIn profile URL ("" until you paste it).
+const LINKEDIN_URL = "";
 
-// WebSite schema — pairs with the Organization to define the site itself.
-const websiteJsonLd = {
+// Entity graph for the whole site. Two audiences, two nodes:
+//   • Organization "HAIR LAB." — brand channels ONLY in its sameAs
+//     (Instagram + the brand Substack), so the storefront stays clean.
+//   • Person "Sruwa Kesiraju" (@id #founder) — personal channels
+//     (equity-research Substack, LinkedIn) live HERE, and worksFor ties
+//     him to the brand, so Google connects both Substacks to the same
+//     person without mixing them on the visible shop.
+// The WebSite node completes the graph; @id references (not inline
+// duplicates) keep every node connected for search engines.
+const siteJsonLd = {
   "@context": "https://schema.org",
-  "@type": "WebSite",
-  name: "HAIR LAB.",
-  alternateName: "Your Hair, Our Lab",
-  url: "https://www.hairlab.one",
-  slogan: "Ancient luxury, handcrafted for the modern age.",
-  publisher: {
-    "@type": "Organization",
-    name: "HAIR LAB.",
-    url: "https://www.hairlab.one",
-  },
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://www.hairlab.one/#organization",
+      name: "HAIR LAB.",
+      alternateName: ["HairLab One", "Your Hair, Our Lab"],
+      url: "https://www.hairlab.one",
+      logo: "https://www.hairlab.one/hairlab-logo-green.png",
+      slogan: "Ancient luxury, handcrafted for the modern age.",
+      description:
+        "HAIR LAB. is a slow-infused Indian botanical haircare studio crafting Resham, Mane, Neelam, Ojas and Kāru by hand in Hyderabad — the one stop, and full stop, to your hair worries.",
+      founder: { "@id": "https://www.hairlab.one/#founder" },
+      address: {
+        "@type": "PostalAddress",
+        addressLocality: "Hyderabad",
+        addressRegion: "Telangana",
+        postalCode: "500029",
+        addressCountry: "IN",
+      },
+      contactPoint: {
+        "@type": "ContactPoint",
+        telephone: "+91-7673903617",
+        email: "hairlabhyd@gmail.com",
+        contactType: "customer service",
+        availableLanguage: ["en", "hi", "te"],
+      },
+      // Brand channels ONLY — personal/equity-research links belong to
+      // the founder's Person node, never here.
+      sameAs: [
+        "https://www.instagram.com/yourhairourlab/",
+        BRAND_SUBSTACK_URL,
+      ],
+    },
+    {
+      "@type": "Person",
+      "@id": "https://www.hairlab.one/#founder",
+      name: "Sruwa Kesiraju",
+      jobTitle: "Founder",
+      worksFor: {
+        "@type": "Organization",
+        "@id": "https://www.hairlab.one/#organization",
+        name: "HAIR LAB.",
+        url: "https://www.hairlab.one",
+      },
+      // Personal identity channels — equity-research Substack and
+      // LinkedIn. Empty strings are dropped, so this stays [] until the
+      // founder pastes the real URLs into the constants above.
+      sameAs: [
+        EQUITY_RESEARCH_SUBSTACK_URL,
+        LINKEDIN_URL,
+      ].filter(Boolean),
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://www.hairlab.one/#website",
+      name: "HAIR LAB.",
+      alternateName: "Your Hair, Our Lab",
+      url: "https://www.hairlab.one",
+      slogan: "Ancient luxury, handcrafted for the modern age.",
+      publisher: { "@id": "https://www.hairlab.one/#organization" },
+    },
+  ],
 };
 
 export default function RootLayout({
@@ -153,15 +187,7 @@ export default function RootLayout({
       <head>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(organizationJsonLd),
-          }}
-        />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(websiteJsonLd),
-          }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
         />
         <script src="https://checkout.razorpay.com/v1/checkout.js" async></script>
       </head>
