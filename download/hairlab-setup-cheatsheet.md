@@ -85,3 +85,19 @@ That's a brand-new GSC feature that surfaces search traffic to your social profi
 - IndexNow key deployed; all 6 URLs submitted (Bing + partners, `200 OK`)
 - `llms.txt` live for AI answer engines (Perplexity, ChatGPT, Claude)
 - Canonical-alignment fix: all URLs now `https://www.hairlab.one` (apex 308-redirects to www; canonicals previously pointed at the redirect — GSC would have flagged it)
+
+---
+
+## Step 5 — WhatsApp token: fix the "Please add an app" blocker in Meta Business Suite
+
+Your screenshot shows the wall: **"In order to generate a system user access token, an app must be part of this business portfolio."** The auto-created "Conversions API System User" can't get a token until an app belongs to the portfolio. 10 minutes, one-time:
+
+1. **Create the app.** [developers.facebook.com/apps](https://developers.facebook.com/apps) → **Create App** → use case **"Other"** → type **"Business"** → name it `HAIR LAB. WhatsApp` → create. A Business-type app is exactly what the portfolio needs; you do NOT need to submit it for review for WhatsApp Cloud API.
+2. **Attach it to the portfolio.** In the app's settings you'll be asked which business portfolio it belongs to — select **Yourhairourlab** (the one from your screenshot). If not prompted: Meta Business Suite → **Settings → Business assets → Apps** (or the "Installed apps" area you saw) → **Add** → your new app.
+3. **Assign the app to your system user.** Back in **Settings → System users** → click the system user (`Conversions API System User`, ID 61583170445476) → **Assign assets** → **Apps** → your `HAIR LAB. WhatsApp` app → give it **Full control / Manage app** (the "Partial access" you currently have on Pixels/Datasets is not enough to mint tokens).
+4. **Generate the token.** Still on the system user → **Generate token** (or "Generate access token") → select the app → permissions: `whatsapp_business_messaging`, `whatsapp_business_management`, `business_management` → copy it **immediately** (Meta shows it only once).
+5. **Paste it at [hairlab.one/admin](https://www.hairlab.one/admin)** → **Run auto-setup**. That discovers your WABA + phone number and creates all 5 message templates automatically — no dashboard digging, no typing `{{1}}` variables.
+
+Alternative if you'd rather not create an app at all: **Settings → WhatsApp Manager** (or business.facebook.com → WhatsApp → Account) sometimes offers a **temporary 24-hour test token** — fine for a quick end-to-end test, but it expires daily, so the app path above is the durable one.
+
+**Why this matters:** Telegram + email order alerts already work, but WhatsApp order confirmations to customers stay dark until this token is in. Nothing else is blocked on it.
