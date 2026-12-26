@@ -86,6 +86,11 @@ async function ensureSchema(client: PrismaClient) {
       "lastFailedAt" DATETIME
     )`
     await client.$executeRaw`CREATE UNIQUE INDEX IF NOT EXISTS "Otp_email_key" ON "Otp"("email")`
+    await client.$executeRaw`CREATE TABLE IF NOT EXISTS "Setting" (
+      "key" TEXT PRIMARY KEY NOT NULL,
+      "value" TEXT NOT NULL,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`
     globalForPrisma.__prismaSchemaReady = true
   } catch (e) {
     // Schema already exists — ignore.

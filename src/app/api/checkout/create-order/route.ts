@@ -130,7 +130,7 @@ export async function POST(req: NextRequest) {
         codFee: 0,
         currency: "INR",
         upi: true,
-        upiId: process.env.HAIRLAB_UPI_ID || "hairlabhyd@okaxis",
+        upiId: await getUpiId(),
         upiPayee: "HAIR LAB.",
         key: null,
       });

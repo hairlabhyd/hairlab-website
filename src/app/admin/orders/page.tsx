@@ -23,11 +23,23 @@ interface AdminOrder {
 // Shape returned by /api/admin/settings — booleans only, plus the public
 // UPI VPA so the founder can verify payments go to the right account.
 interface SystemSettings {
-  upi: { configured: boolean; vpa: string };
+  upi: { configured: boolean; vpa: string; source: "env" | "admin" | "default" };
   telegram: { configured: boolean };
-  whatsapp: { configured: boolean };
+  whatsapp: { configured: boolean; hasToken: boolean; hasPhoneNumberId: boolean };
   razorpay: { configured: boolean; webhookSecret: boolean };
   email: { configured: boolean };
+}
+
+// Result card from /api/admin/whatsapp-setup auto-setup.
+interface WhatsappSetupResult {
+  ok: boolean;
+  phoneNumberId?: string;
+  displayNumber?: string;
+  templatesCreated?: number;
+  templatesSkipped?: number;
+  failures?: string[];
+  steps?: string[];
+  error?: string;
 }
 
 // One green-lights row in the system status panel.
@@ -76,6 +88,23 @@ export default function AdminOrdersPage() {
   const [acting, setActing] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [upiInput, setUpiInput] = useState("");
+  const [savingUpi, setSavingUpi] = useState(false);
+  const [waTokenInput, setWaTokenInput] = useState("");
+  const [runningSetup, setRunningSetup] = useState(false);
+  const [setupResult, setSetupResult] = useState<WhatsappSetupResult | null>(null);
+
+  // Re-fetch just the status panel (after saving settings or auto-setup).
+  const refreshSettings = useCallback(async (pc: string) => {
+    try {
+      const res = await fetch("/api/admin/settings", {
+        headers: { "x-admin-passcode": pc },
+      });
+      setSettings(res.ok ? await res.json() : null);
+    } catch {
+      /* status panel is best-effort */
+    }
+  }, []);
 
   const load = useCallback(
     async (pc: string, all: boolean) => {
@@ -95,10 +124,7 @@ export default function AdminOrdersPage() {
         setAuthed(true);
         setAuthError("");
         // System status panel — which integrations are live right now.
-        fetch("/api/admin/settings", { headers: { "x-admin-passcode": pc } })
-          .then((r) => (r.ok ? r.json() : null))
-          .then(setSettings)
-          .catch(() => {});
+        refreshSettings(pc);
       } catch {
         setAuthError("Could not load orders");
       } finally {
@@ -126,6 +152,54 @@ export default function AdminOrdersPage() {
       await load(passcode, showAll);
     } finally {
       setActing(null);
+    }
+  }
+
+  // Save the UPI ID typed in the settings card (no Vercel needed).
+  async function saveUpiId() {
+    if (!upiInput.trim()) return;
+    setSavingUpi(true);
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-passcode": passcode },
+        body: JSON.stringify({ upiId: upiInput.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setUpiInput("");
+        await refreshSettings(passcode);
+      } else {
+        alert(data.error || "Could not save");
+      }
+    } finally {
+      setSavingUpi(false);
+    }
+  }
+
+  // One-click WhatsApp activation: save the pasted token (if any), then
+  // discover the phone-number id and create the 5 templates via Meta's API.
+  async function runWhatsappSetup() {
+    setRunningSetup(true);
+    setSetupResult(null);
+    try {
+      const res = await fetch("/api/admin/whatsapp-setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-passcode": passcode },
+        body: JSON.stringify(
+          waTokenInput.trim() ? { whatsappToken: waTokenInput.trim() } : {}
+        ),
+      });
+      const data = await res.json().catch(() => ({}));
+      setSetupResult(data);
+      if (res.ok && data.ok) {
+        setWaTokenInput("");
+        await refreshSettings(passcode);
+      }
+    } catch {
+      setSetupResult({ ok: false, error: "Network error — try again." });
+    } finally {
+      setRunningSetup(false);
     }
   }
 
@@ -204,9 +278,10 @@ export default function AdminOrdersPage() {
           </div>
         </div>
 
-        {/* System status — which integrations are live. Push the buttons in
-            Meta / Vercel, refresh this page, and the lights go green. Fix
-            hints are inline so nothing has to be guessed. */}
+        {/* System status — which integrations are live, editable in place.
+            The founder only ever pastes a token / UPI id here; everything
+            else (phone-number-id discovery, template creation) is done by
+            the auto-setup API. */}
         {settings && (
           <div className="bg-white rounded-sm p-4 sm:p-5 mb-5 border border-[#2C2416]/10">
             <p className="text-[10px] tracking-[0.25em] uppercase text-[#2C2416]/50 mb-3">
@@ -217,29 +292,93 @@ export default function AdminOrdersPage() {
                 ok={settings.upi.configured}
                 label="Direct UPI — customer payments go to:"
                 hint={settings.upi.vpa}
-                fix="Check this is YOUR UPI ID. If not: Vercel → Settings → Environment Variables → set HAIRLAB_UPI_ID, then redeploy."
+                fix="Check this is YOUR UPI ID. Wrong? Type the right one below and press Save."
               />
-              <StatusRow
-                ok={settings.telegram.configured}
-                label="Telegram alerts — every 'I've Paid' claim pings you"
-                fix="Vercel → Environment Variables → add TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID."
-              />
+              <div className="flex gap-2 ml-3.5">
+                <input
+                  value={upiInput}
+                  onChange={(e) => setUpiInput(e.target.value)}
+                  placeholder="yourname@bank — set if the above is wrong"
+                  className="flex-1 bg-[#FBF6E9] border border-[#2C2416]/15 px-3 py-2 rounded-sm text-[11px] focus:outline-none focus:ring-2 focus:ring-[#1A3D2A]/40"
+                />
+                <Button
+                  onClick={saveUpiId}
+                  disabled={savingUpi || !upiInput.trim()}
+                  className="bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-sm px-4 text-[10px] tracking-[0.15em] uppercase"
+                >
+                  {savingUpi ? "Saving…" : "Save"}
+                </Button>
+              </div>
+
               <StatusRow
                 ok={settings.whatsapp.configured}
                 label="WhatsApp — customers get updates from your number"
-                fix="Create the 5 templates in Meta (cheat sheet) → Vercel → add WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID → redeploy."
+                fix={
+                  settings.whatsapp.hasToken
+                    ? "Token saved. Press “Run auto-setup” to finish (finds your number + creates the 5 templates)."
+                    : "Paste your Meta token below (cheat sheet Part 1), then press “Run auto-setup”."
+                }
+              />
+              <div className="flex gap-2 ml-3.5">
+                <input
+                  type="password"
+                  value={waTokenInput}
+                  onChange={(e) => setWaTokenInput(e.target.value)}
+                  placeholder={settings.whatsapp.hasToken ? "Token saved — paste a new one to replace" : "Paste your EAA… token here"}
+                  className="flex-1 bg-[#FBF6E9] border border-[#2C2416]/15 px-3 py-2 rounded-sm text-[11px] focus:outline-none focus:ring-2 focus:ring-[#1A3D2A]/40"
+                />
+                <Button
+                  onClick={runWhatsappSetup}
+                  disabled={runningSetup || (!waTokenInput.trim() && !settings.whatsapp.hasToken)}
+                  className="bg-[#5C6B3A] hover:bg-[#47542C] text-[#F4ECD8] rounded-sm px-4 text-[10px] tracking-[0.15em] uppercase whitespace-nowrap"
+                >
+                  {runningSetup ? "Running…" : "Run auto-setup"}
+                </Button>
+              </div>
+
+              <StatusRow
+                ok={settings.telegram.configured}
+                label="Telegram alerts — every 'I've Paid' claim pings you"
+                fix="Message @BotFather on Telegram → /newbot → copy the token → send any message to your bot → open api.telegram.org/bot<TOKEN>/getUpdates → copy the chat id → add both as TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID in Vercel (the only two values that still need Vercel)."
               />
               <StatusRow
                 ok={settings.razorpay.configured}
                 label="Razorpay — optional cards & wallets path"
-                fix="Vercel → Environment Variables → add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET."
+                fix="Vercel → Environment Variables → add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET (already configured — light shows green when keys are present)."
               />
               <StatusRow
                 ok={settings.email.configured}
                 label="Email order confirmations"
-                fix="Vercel → Environment Variables → add EMAIL_USER + EMAIL_PASS."
+                fix="Vercel → Environment Variables → add EMAIL_USER + EMAIL_PASS (already configured — light shows green when set)."
               />
             </div>
+
+            {/* Auto-setup result — step log straight from the API. */}
+            {setupResult && (
+              <div className="mt-3 ml-3.5 bg-[#FBF6E9] border border-[#2C2416]/10 rounded-sm p-3 text-[10px] leading-relaxed">
+                {setupResult.ok ? (
+                  <p className="text-[#5C6B3A] font-medium">
+                    ✅ WhatsApp is live{setupResult.displayNumber ? ` on ${setupResult.displayNumber}` : ""} — {setupResult.templatesCreated || 0} templates created{setupResult.templatesSkipped ? `, ${setupResult.templatesSkipped} already existed` : ""}.
+                  </p>
+                ) : (
+                  <p className="text-[#B8553C] font-medium">⚠ {setupResult.error || "Auto-setup failed — see details below."}</p>
+                )}
+                {setupResult.steps && setupResult.steps.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5 text-[#2C2416]/60">
+                    {setupResult.steps.map((s, i) => (
+                      <li key={i}>· {s}</li>
+                    ))}
+                  </ul>
+                )}
+                {setupResult.failures && setupResult.failures.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5 text-[#B8553C]/80">
+                    {setupResult.failures.map((f, i) => (
+                      <li key={i}>· {f}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
         )}
 

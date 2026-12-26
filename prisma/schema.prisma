@@ -81,3 +81,11 @@ model Otp {
   expiresAt     DateTime
   lastFailedAt  DateTime?
 }
+
+// Founder-editable runtime settings (UPI ID, WhatsApp token…), edited from
+// /admin — no Vercel dashboard needed. Env vars, when present, take priority.
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

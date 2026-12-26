@@ -32,6 +32,8 @@
 const GRAPH_VERSION = "v21.0";
 const SUPPORT_PHONE = "+91 76739 03617";
 
+import { getWhatsAppConfig } from "./settings";
+
 export type CustomerWhatsAppEvent =
   | "received" // UPI order placed, payment not yet verified
   | "confirmed" // payment verified (webhook/redirect/admin confirm)
@@ -55,8 +57,9 @@ async function sendWhatsAppTemplate(
   templateName: string,
   params: string[]
 ): Promise<{ sent: boolean; error?: string }> {
-  const token = process.env.WHATSAPP_TOKEN;
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  // Credentials come from /admin settings (DB) with env-var override —
+  // see lib/settings.ts. The founder pastes the token in the admin panel.
+  const { token, phoneNumberId } = await getWhatsAppConfig();
 
   if (!token || !phoneNumberId) {
     // Not activated yet — log loudly so the gap is visible in Vercel logs,
