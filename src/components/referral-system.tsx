@@ -34,7 +34,7 @@ export function ReferralSystem() {
   }, []);
 
   function getReferralLink() {
-    return `https://hairlab.one?ref=${referralCode}`;
+    return `https://www.hairlab.one?ref=${referralCode}`;
   }
 
   function copyLink() {

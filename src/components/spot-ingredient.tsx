@@ -136,7 +136,7 @@ export function SpotIngredient() {
   function share() {
     const text = `I just found ${foundCount} hidden ingredients in Level ${currentLevel + 1} of Spot the Ingredient on HAIR LAB.! 🔍🌿\n\nPlay → hairlab.one`;
     if (navigator.share) {
-      navigator.share({ title: "Spot the Ingredient", text, url: "https://hairlab.one" }).catch(() => {
+      navigator.share({ title: "Spot the Ingredient", text, url: "https://www.hairlab.one" }).catch(() => {
         navigator.clipboard.writeText(text);
         toast.success("Copied! Share on your IG story 🍃");
       });

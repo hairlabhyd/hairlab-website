@@ -55,7 +55,7 @@ async function sendOtpEmail(email: string, name: string, code: string) {
     Made with intention,<br>
     Sruwa Kesiraju · HAIR LAB.<br>
     hairlabhyd@gmail.com · +91 76739 03617<br>
-    https://hairlab.one
+    https://www.hairlab.one
   </p>
 </div>
     `;

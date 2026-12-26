@@ -11,7 +11,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/api/", "/order-confirmation", "/admin"],
       },
     ],
-    sitemap: "https://hairlab.one/sitemap.xml",
-    host: "https://hairlab.one",
+    sitemap: "https://www.hairlab.one/sitemap.xml",
+    host: "https://www.hairlab.one",
   };
 }

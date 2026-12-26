@@ -157,7 +157,7 @@ Made with intention,
 Sruwa Kesiraju
 HAIR LAB.
 hairlabhyd@gmail.com · +91 76739 03617
-https://hairlab.one`,
+https://www.hairlab.one`,
     });
 
     return { sent: true };

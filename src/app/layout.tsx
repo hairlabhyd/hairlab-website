@@ -17,7 +17,7 @@ const inter = Inter({
   weight: ["300", "400", "500", "600", "700"],
 });
 
-const SITE_URL = "https://hairlab.one";
+const SITE_URL = "https://www.hairlab.one";
 const SITE_DESCRIPTION =
   "HAIR LAB. (Your Hair, Our Lab) — slow-infused botanical haircare handcrafted in Hyderabad. One stop, full stop to your hair worries. Shop Resham, Mane, Neelam, Ojas & Kāru. Ancient luxury, handcrafted for the modern age.";
 
@@ -64,7 +64,7 @@ export const metadata: Metadata = {
     locale: "en_IN",
     images: [
       {
-        url: "https://hairlab.one/hairlab-logo-green.png",
+        url: "https://www.hairlab.one/hairlab-logo-green.png",
         width: 1200,
         height: 400,
         alt: "HAIR LAB. — Ancient Luxury, Handcrafted for the Modern Age",
@@ -75,7 +75,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "HAIR LAB. | Ancient Luxury, Handcrafted for the Modern Age",
     description: SITE_DESCRIPTION,
-    images: ["https://hairlab.one/hairlab-logo-green.png"],
+    images: ["https://www.hairlab.one/hairlab-logo-green.png"],
   },
   alternates: {
     canonical: SITE_URL,
@@ -101,8 +101,8 @@ const organizationJsonLd = {
   "@type": "Organization",
   name: "HAIR LAB.",
   alternateName: ["HairLab One", "Your Hair, Our Lab"],
-  url: "https://hairlab.one",
-  logo: "https://hairlab.one/hairlab-logo-green.png",
+  url: "https://www.hairlab.one",
+  logo: "https://www.hairlab.one/hairlab-logo-green.png",
   slogan: "Ancient luxury, handcrafted for the modern age.",
   description:
     "HAIR LAB. is a slow-infused Indian botanical haircare studio crafting Resham, Mane, Neelam, Ojas and Kāru by hand in Hyderabad — the one stop, and full stop, to your hair worries.",
@@ -136,12 +136,12 @@ const websiteJsonLd = {
   "@type": "WebSite",
   name: "HAIR LAB.",
   alternateName: "Your Hair, Our Lab",
-  url: "https://hairlab.one",
+  url: "https://www.hairlab.one",
   slogan: "Ancient luxury, handcrafted for the modern age.",
   publisher: {
     "@type": "Organization",
     name: "HAIR LAB.",
-    url: "https://hairlab.one",
+    url: "https://www.hairlab.one",
   },
 };
 

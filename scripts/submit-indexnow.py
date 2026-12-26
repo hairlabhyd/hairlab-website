@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Submit hairlab.one URLs to IndexNow (Bing + partners) — no auth needed.
 
-IndexNow works with a key file at https://hairlab.one/<KEY>.txt (already
+IndexNow works with a key file at https://www.hairlab.one/<KEY>.txt (already
 in public/ and deployed). This script submits all sitemap URLs in one
 batch call. Safe to re-run any time; re-submitting is how you ping
 IndexNow after content changes.
@@ -12,7 +12,7 @@ Usage: python3 /home/z/my-project/scripts/submit-indexnow.py
 import json
 import urllib.request
 
-SITE = "https://hairlab.one"
+SITE = "https://www.hairlab.one"
 KEY = "88a35987f4205b54220ba4a9407fcb1e"
 KEY_LOCATION = f"{SITE}/{KEY}.txt"
 # Keep in sync with src/app/sitemap.ts (homepage + 5 products).
@@ -27,7 +27,8 @@ URLS = [
 
 def main():
     payload = {
-        "host": "hairlab.one",
+        # Must match the urlList host exactly, or IndexNow rejects the batch.
+        "host": "www.hairlab.one",
         "key": KEY,
         "keyLocation": KEY_LOCATION,
         "urlList": URLS,

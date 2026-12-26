@@ -14,7 +14,7 @@ interface WhatsAppShareProps {
 
 export function WhatsAppShare({
   text,
-  url = "https://hairlab.one",
+  url = "https://www.hairlab.one",
   label = "Share on WhatsApp",
   variant = "outline",
   size = "sm",

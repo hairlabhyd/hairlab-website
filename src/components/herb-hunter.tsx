@@ -134,7 +134,7 @@ export function HerbHunter() {
   function share() {
     const text = `I just completed Level ${currentLevel + 1} of Herb Hunter on HAIR LAB. with ${moves} moves! 🌿\n\nPlay → hairlab.one`;
     if (navigator.share) {
-      navigator.share({ title: "Herb Hunter", text, url: "https://hairlab.one" }).catch(() => {
+      navigator.share({ title: "Herb Hunter", text, url: "https://www.hairlab.one" }).catch(() => {
         navigator.clipboard.writeText(text);
         toast.success("Copied! Share on your IG story 🍃");
       });

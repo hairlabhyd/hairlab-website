@@ -6,7 +6,7 @@ import { products } from "@/lib/products";
 // Product URLs are generated from the catalog, so Resham & Neelam appear
 // automatically once they're added to src/lib/products.ts.
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = "https://hairlab.one";
+  const baseUrl = "https://www.hairlab.one";
   const lastModified = new Date();
 
   const productUrls: MetadataRoute.Sitemap = products.map((p) => ({

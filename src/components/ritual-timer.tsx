@@ -92,7 +92,7 @@ export function RitualTimer() {
   function share() {
     const text = `I just completed a ${formatTime(totalTime)} hair oiling ritual with HAIR LAB. 🍃 My scalp is happy.\n\nStart your ritual → hairlab.one`;
     if (navigator.share) {
-      navigator.share({ title: "My HAIR LAB. Ritual", text, url: "https://hairlab.one" }).catch(() => {
+      navigator.share({ title: "My HAIR LAB. Ritual", text, url: "https://www.hairlab.one" }).catch(() => {
         navigator.clipboard.writeText(text);
         toast.success("Copied! Share on your IG story 🍃");
       });

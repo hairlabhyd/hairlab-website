@@ -62,7 +62,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     product.subtitle,
     product.slug
   );
-  const url = `https://hairlab.one/product/${product.slug}`;
+  const url = `https://www.hairlab.one/product/${product.slug}`;
 
   return {
     // absolute — the title already carries "| HAIR LAB. (Your Hair, Our
@@ -78,7 +78,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       siteName: "HAIR LAB.",
       images: [
         {
-          url: `https://hairlab.one${product.image}`,
+          url: `https://www.hairlab.one${product.image}`,
           width: 800,
           height: 1000,
           alt: `${product.name} ${product.subtitle} by HAIR LAB.`,
@@ -89,7 +89,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       card: "summary_large_image",
       title,
       description,
-      images: [`https://hairlab.one${product.image}`],
+      images: [`https://www.hairlab.one${product.image}`],
     },
   };
 }
@@ -112,7 +112,7 @@ export default async function ProductPage({ params }: Props) {
       product.subtitle,
       product.slug
     ),
-    image: [`https://hairlab.one${product.image}`],
+    image: [`https://www.hairlab.one${product.image}`],
     sku: product.id,
     brand: {
       "@type": "Brand",
@@ -120,7 +120,7 @@ export default async function ProductPage({ params }: Props) {
     },
     offers: {
       "@type": "Offer",
-      url: `https://hairlab.one/product/${product.slug}`,
+      url: `https://www.hairlab.one/product/${product.slug}`,
       priceCurrency: "INR",
       price: (product.price / 100).toFixed(2),
       availability: "https://schema.org/InStock",
@@ -141,13 +141,13 @@ export default async function ProductPage({ params }: Props) {
         "@type": "ListItem",
         position: 1,
         name: "HAIR LAB.",
-        item: "https://hairlab.one",
+        item: "https://www.hairlab.one",
       },
       {
         "@type": "ListItem",
         position: 2,
         name: product.name,
-        item: `https://hairlab.one/product/${product.slug}`,
+        item: `https://www.hairlab.one/product/${product.slug}`,
       },
     ],
   };
