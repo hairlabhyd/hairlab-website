@@ -54,3 +54,34 @@ The System status panel's first row shows where customer payments land. If `hair
 | **Email** | Order confirmation emails | Already live — set in Vercel |
 
 Nothing here can break the shop: every notification is best-effort — a missing message never blocks a payment or an order. And auto-setup is safe to re-run anytime (templates that exist are skipped, not duplicated).
+
+---
+
+## Step 4 — Google Search Console verification (10 min, one-time)
+
+Your GSC screen is showing the Domain-property DNS method for `hairlab.one`. Your DNS is at **Spaceship** (spaceship.com — Namecheap's sister registrar, confirmed via your nameservers `launch1/launch2.spaceship.net`).
+
+1. Open [spaceship.com](https://www.spaceship.com) → log in → **Domains** → click `hairlab.one`
+2. Open the **Advanced DNS** (or DNSRecords) tab → **Add record**
+3. Fill it in exactly:
+   - **Type:** `TXT`
+   - **Host:** `@` (the root — Spaceship may show it as empty or `hairlab.one.`; that's correct)
+   - **Value:** `google-site-verification=bCxwKRR0P5W-I-HZyea6ol1N3v3yg1kqux_FWK-IPR8`
+   - **TTL:** default (automatic / 30 min is fine)
+4. Save. Wait 5–30 minutes (sometimes up to a day).
+5. Back in GSC press **Verify**. Once verified, go to **Sitemaps** → enter `sitemap.xml` → **Submit**.
+
+A Domain property verifies every subdomain and both http/https and www/non-www at once — you'll never need to re-verify. Your canonical URLs are `https://www.hairlab.one/...` (the serving domain; apex redirects there), so a Domain property covers everything cleanly.
+
+### About the "Add platform account" banner (Instagram, TikTok, X, YouTube)
+
+That's a brand-new GSC feature that surfaces search traffic to your social profiles. Connect **Instagram** — it's your main channel (@yourhairourlab) and takes 30 seconds: GSC → the banner → Instagram → **Add** → log into the account → authorize. Skip TikTok/X/YouTube until you actually post there; connecting a dormant account adds noise, not data.
+
+### What was already done for you (no action needed)
+
+- Sitemap auto-generated at `/sitemap.xml` with all 6 URLs (homepage + 5 products)
+- `robots.txt` points to the sitemap
+- All 5 products (incl. Resham & Neelam) live with Product JSON-LD
+- IndexNow key deployed; all 6 URLs submitted (Bing + partners, `200 OK`)
+- `llms.txt` live for AI answer engines (Perplexity, ChatGPT, Claude)
+- Canonical-alignment fix: all URLs now `https://www.hairlab.one` (apex 308-redirects to www; canonicals previously pointed at the redirect — GSC would have flagged it)
