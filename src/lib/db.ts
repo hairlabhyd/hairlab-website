@@ -91,6 +91,15 @@ async function ensureSchema(client: PrismaClient) {
       "value" TEXT NOT NULL,
       "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`
+    await client.$executeRaw`CREATE TABLE IF NOT EXISTS "Review" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "productSlug" TEXT NOT NULL,
+      "name" TEXT NOT NULL,
+      "rating" INTEGER NOT NULL,
+      "text" TEXT,
+      "verified" BOOLEAN NOT NULL DEFAULT 0,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`
     globalForPrisma.__prismaSchemaReady = true
   } catch (e) {
     // Schema already exists — ignore.

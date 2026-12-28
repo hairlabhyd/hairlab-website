@@ -89,3 +89,17 @@ model Setting {
   value     String
   updatedAt DateTime @updatedAt
 }
+
+// Customer review submissions waiting for the founder's approval in /admin.
+// This table is a QUEUE only — approved reviews are committed to
+// src/lib/reviews.ts (the repo) so they survive forever; this row is
+// deleted after publishing.
+model Review {
+  id          String   @id
+  productSlug String
+  name        String
+  rating      Int
+  text        String?
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
