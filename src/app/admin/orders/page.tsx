@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Check, X, RefreshCw, Lock, Package, Phone, Truck } from "lucide-react";
+import { toast } from "sonner";
 
 // Founder-only order verification page. Manual-UPI orders land here in
 // PENDING_CONFIRMATION after the customer taps "I've Paid". Founder checks
@@ -79,6 +80,17 @@ function StatusRow({
   );
 }
 
+// One pending customer review in the moderation queue.
+interface PendingReview {
+  id: string;
+  productSlug: string;
+  name: string;
+  rating: number;
+  text: string | null;
+  verified: boolean;
+  createdAt: string;
+}
+
 export default function AdminOrdersPage() {
   const [passcode, setPasscode] = useState("");
   const [authed, setAuthed] = useState(false);
@@ -93,6 +105,23 @@ export default function AdminOrdersPage() {
   const [waTokenInput, setWaTokenInput] = useState("");
   const [runningSetup, setRunningSetup] = useState(false);
   const [setupResult, setSetupResult] = useState<WhatsappSetupResult | null>(null);
+  const [pendingReviews, setPendingReviews] = useState<PendingReview[]>([]);
+  const [reviewActing, setReviewActing] = useState<string | null>(null);
+
+  // Load the review moderation queue alongside the orders.
+  const loadReviews = useCallback(async (pc: string) => {
+    try {
+      const res = await fetch("/api/admin/reviews", {
+        headers: { "x-admin-passcode": pc },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setPendingReviews(data.pending || []);
+      }
+    } catch {
+      /* review queue is best-effort */
+    }
+  }, []);
 
   // Re-fetch just the status panel (after saving settings or auto-setup).
   const refreshSettings = useCallback(async (pc: string) => {
@@ -125,6 +154,8 @@ export default function AdminOrdersPage() {
         setAuthError("");
         // System status panel — which integrations are live right now.
         refreshSettings(pc);
+        // Pending review queue — approve or delete from below.
+        loadReviews(pc);
       } catch {
         setAuthError("Could not load orders");
       } finally {
@@ -200,6 +231,45 @@ export default function AdminOrdersPage() {
       setSetupResult({ ok: false, error: "Network error — try again." });
     } finally {
       setRunningSetup(false);
+    }
+  }
+
+  // Publish or delete a pending review. Publishing needs the GitHub
+  // token (same one as the product editor, saved in this browser).
+  async function actReview(reviewId: string, action: "publish" | "delete") {
+    let githubToken = "";
+    try {
+      githubToken = localStorage.getItem("hairlab_github_token") || "";
+    } catch {
+      /* private mode — no token */
+    }
+    if (action === "publish" && !githubToken) {
+      alert(
+        'To publish reviews, open the product admin (the 🌿 admin button on the shop page) once and paste your GitHub token under "Token" — it stays saved in this browser.'
+      );
+      return;
+    }
+    setReviewActing(reviewId);
+    try {
+      const res = await fetch("/api/admin/reviews", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-passcode": passcode,
+        },
+        body: JSON.stringify({ action, reviewId, githubToken }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        alert(data.error || "Action failed — try again.");
+        return;
+      }
+      if (data.message) toast.success(data.message);
+      await loadReviews(passcode);
+    } catch {
+      alert("Network error — try again.");
+    } finally {
+      setReviewActing(null);
     }
   }
 
@@ -379,6 +449,65 @@ export default function AdminOrdersPage() {
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Pending customer reviews — approve (goes live after Vercel
+            redeploys, ~1 min) or delete. Only real customers get through:
+          verified = the phone they gave matched a real order. */}
+        {pendingReviews.length > 0 && (
+          <div className="bg-white rounded-sm p-4 sm:p-5 mb-5 border border-[#B8860B]/30">
+            <p className="text-[10px] tracking-[0.25em] uppercase text-[#8C6708] mb-3">
+              Reviews waiting for approval · {pendingReviews.length}
+            </p>
+            <div className="space-y-3">
+              {pendingReviews.map((r) => (
+                <div
+                  key={r.id}
+                  className="bg-[#FBF6E9] rounded-sm p-3.5 border border-[#2C2416]/10"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-[#2C2416]">
+                        <span className="font-medium">{r.name}</span>{" "}
+                        <span className="text-[#2C2416]/50">
+                          on {r.productSlug}
+                        </span>
+                        {" · "}{"★".repeat(r.rating)}
+                        {r.verified && (
+                          <span className="ml-1.5 text-[9px] tracking-[0.1em] uppercase bg-[#7A8450]/15 text-[#5C6B3A] px-1.5 py-0.5 rounded-full">
+                            Verified buyer
+                          </span>
+                        )}
+                      </p>
+                      {r.text && (
+                        <p className="text-[11px] text-[#2C2416]/70 mt-1 leading-relaxed">
+                          {r.text}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex gap-1.5 flex-shrink-0">
+                      <Button
+                        onClick={() => actReview(r.id, "publish")}
+                        disabled={reviewActing === r.id}
+                        className="bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-full px-3 py-2 h-auto text-[10px] tracking-[0.15em] uppercase"
+                      >
+                        <Check className="mr-1 h-3 w-3" />
+                        {reviewActing === r.id ? "…" : "Publish"}
+                      </Button>
+                      <Button
+                        onClick={() => actReview(r.id, "delete")}
+                        disabled={reviewActing === r.id}
+                        variant="outline"
+                        className="bg-white border-[#B8553C]/30 text-[#B8553C] hover:bg-[#B8553C]/5 rounded-full px-3 py-2 h-auto text-[10px] tracking-[0.15em] uppercase"
+                      >
+                        <X className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

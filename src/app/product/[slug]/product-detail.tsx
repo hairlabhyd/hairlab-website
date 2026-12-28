@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import { WhatsAppShare } from "@/components/whatsapp-share";
+import { ReviewsSection, StarDisplay } from "@/components/reviews";
+import type { Review } from "@/lib/reviews";
 import { toast } from "sonner";
 import Link from "next/link";
 
@@ -87,11 +89,19 @@ const usageGuides: Record<string, { steps: string[]; note: string }> = {
 // Client UI for the product page. The server page.tsx next to this file
 // exports generateMetadata + Product JSON-LD; this component keeps the
 // interactive parts (tabs, cart, router back).
-export default function ProductDetailClient({ slug }: { slug: string }) {
+export default function ProductDetailClient({
+  slug,
+  publishedReviews,
+}: {
+  slug: string;
+  publishedReviews: Review[];
+}) {
   const router = useRouter();
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"description" | "usage">("description");
+  const [activeTab, setActiveTab] = useState<
+    "description" | "usage" | "reviews"
+  >("description");
   const addItem = useCart((s) => s.addItem);
 
   useEffect(() => {
@@ -207,7 +217,7 @@ export default function ProductDetailClient({ slug }: { slug: string }) {
 
           {/* Details */}
           <div className="space-y-6">
-            {/* Price */}
+            {/* Price + rating */}
             <div>
               <p className="text-[11px] tracking-[0.2em] uppercase text-[#2C2416]/50">
                 {product.volume}
@@ -215,6 +225,27 @@ export default function ProductDetailClient({ slug }: { slug: string }) {
               <p className="font-[family-name:var(--font-playfair)] text-4xl text-[#2C2416] mt-1">
                 ₹{price}
               </p>
+              {publishedReviews.length > 0 && (
+                <button
+                  onClick={() => setActiveTab("reviews")}
+                  className="flex items-center gap-2 mt-2 group"
+                  aria-label="See reviews"
+                >
+                  <StarDisplay
+                    rating={
+                      publishedReviews.reduce((s, r) => s + r.rating, 0) /
+                      publishedReviews.length
+                    }
+                  />
+                  <span className="text-xs text-[#2C2416]/60 group-hover:text-[#2C2416] transition-colors">
+                    {(
+                      publishedReviews.reduce((s, r) => s + r.rating, 0) /
+                      publishedReviews.length
+                    ).toFixed(1)} ({publishedReviews.length} review
+                    {publishedReviews.length > 1 ? "s" : ""})
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Tabs */}
@@ -239,6 +270,16 @@ export default function ProductDetailClient({ slug }: { slug: string }) {
               >
                 Usage Guide
               </button>
+              <button
+                onClick={() => setActiveTab("reviews")}
+                className={`px-4 py-2 text-[11px] tracking-[0.15em] uppercase border-b-2 transition-colors ${
+                  activeTab === "reviews"
+                    ? "border-[#1A3D2A] text-[#1A3D2A]"
+                    : "border-transparent text-[#2C2416]/50 hover:text-[#2C2416]"
+                }`}
+              >
+                Reviews{publishedReviews.length > 0 ? ` (${publishedReviews.length})` : ""}
+              </button>
             </div>
 
             {/* Tab Content */}
@@ -249,6 +290,13 @@ export default function ProductDetailClient({ slug }: { slug: string }) {
                     {product.description}
                   </p>
                 </div>
+              )}
+
+              {activeTab === "reviews" && (
+                <ReviewsSection
+                  productSlug={product.slug}
+                  publishedReviews={publishedReviews}
+                />
               )}
 
               {activeTab === "usage" && (

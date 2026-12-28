@@ -159,6 +159,8 @@ export async function POST(req: NextRequest) {
     const newFileContent = generateReviewsFile([...currentReviews, published]);
 
     // Commit to GitHub (fetch sha → PUT), exactly like the product editor.
+    // If the file doesn't exist remotely yet (first ever publish), GitHub
+    // accepts a PUT without a sha and creates it.
     const fileRes = await fetch(
       `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/${REVIEWS_FILE}`,
       {
@@ -168,14 +170,16 @@ export async function POST(req: NextRequest) {
         },
       }
     );
-    if (!fileRes.ok) {
+    let sha: string | undefined;
+    if (fileRes.ok) {
+      sha = (await fileRes.json()).sha;
+    } else if (fileRes.status !== 404) {
       const err = await fileRes.json().catch(() => ({}));
       return NextResponse.json(
         { error: `Could not fetch reviews file: ${err.message}` },
         { status: 500 }
       );
     }
-    const sha = (await fileRes.json()).sha;
 
     const commitRes = await fetch(
       `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/contents/${REVIEWS_FILE}`,
@@ -195,6 +199,18 @@ export async function POST(req: NextRequest) {
     );
     if (!commitRes.ok) {
       const err = await commitRes.json().catch(() => ({}));
+      // 409 = the file changed since we fetched it (e.g. another review was
+      // published seconds ago and the redeploy hasn't finished). Nothing is
+      // lost — the founder just retries a minute later.
+      if (commitRes.status === 409) {
+        return NextResponse.json(
+          {
+            error:
+              "Another review was just published — wait about a minute, then press Publish again.",
+          },
+          { status: 409 }
+        );
+      }
       return NextResponse.json(
         { error: `GitHub commit failed: ${err.message}` },
         { status: 500 }

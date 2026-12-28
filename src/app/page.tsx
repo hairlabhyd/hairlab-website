@@ -22,6 +22,8 @@ import {
   Instagram,
 } from "lucide-react";
 import { products as allProducts } from "@/lib/products";
+import { getRatingSummary } from "@/lib/reviews";
+import { StarDisplay } from "@/components/reviews";
 import { CartDrawer } from "@/components/cart-drawer";
 import { CartButton } from "@/components/cart-button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
@@ -512,6 +514,17 @@ export default function Home() {
                 </div>
 
                 <div className="p-6 flex flex-col flex-1">
+                  {(() => {
+                    const { count: rc, average: avg } = getRatingSummary(p.slug);
+                    return rc > 0 ? (
+                      <div className="flex items-center gap-2 mb-3">
+                        <StarDisplay rating={avg} />
+                        <span className="text-[11px] text-[#2C2416]/55">
+                          {avg.toFixed(1)} ({rc})
+                        </span>
+                      </div>
+                    ) : null;
+                  })()}
                   <p className="text-sm text-[#2C2416]/70 leading-relaxed mb-4 min-h-[60px]">
                     {p.description}
                   </p>
