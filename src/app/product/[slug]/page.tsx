@@ -4,7 +4,7 @@ import { products } from "@/lib/products";
 import ProductDetailClient from "./product-detail";
 
 // Server product page — the SEO half. generateMetadata gives every
-// product (Resham, Mane, Neelam, Ojas, Kāru…) a unique title,
+// product (Mane, Neelam, Ojas, Kāru…) a unique title,
 // description, canonical URL and OpenGraph tags; the Product JSON-LD
 // below gives Google rich results. The interactive UI lives in
 // product-detail.tsx (client).
@@ -16,7 +16,6 @@ interface Props {
 // One benefit line per product — used in titles, descriptions, OG tags
 // and JSON-LD so each page ranks for its own promise, not just the name.
 const productBenefits: Record<string, string> = {
-  resham: "everyday night hair oil",
   mane: "hibiscus hair oil",
   neelam: "slow-infused indigo hair oil",
   ojas: "power mix hair mask",
@@ -44,8 +43,9 @@ function productDescription(
 
 export async function generateStaticParams() {
   return products.map((p) => ({ slug: p.slug }));
-  // Resham & Neelam: add them to src/lib/products.ts and they get a page,
-  // sitemap entry, metadata and JSON-LD automatically — no other change.
+  // Unlaunched products: add them to src/lib/products.ts only when they
+  // launch — they get a page, sitemap entry, metadata and JSON-LD
+  // automatically, and removing the entry removes all of it just as fast.
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

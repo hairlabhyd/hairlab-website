@@ -38,14 +38,14 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "HAIR LAB. | Ancient Luxury, Handcrafted for the Modern Age",
   description:
-    "HAIR LAB. (Your Hair, Our Lab) — slow-infused botanical haircare handcrafted in Hyderabad. One stop, full stop to your hair worries. Shop Resham, Mane, Neelam, Ojas & Kāru online in India.",
+    "HAIR LAB. (Your Hair, Our Lab) — slow-infused botanical haircare handcrafted in Hyderabad. One stop, full stop to your hair worries. Shop Mane, Neelam, Ojas & Kāru online in India.",
   alternates: {
     canonical: "https://www.hairlab.one",
   },
   openGraph: {
     title: "HAIR LAB. | Ancient Luxury, Handcrafted for the Modern Age",
     description:
-      "One stop, full stop to your hair worries. Slow-infused botanical haircare handcrafted in Hyderabad — Resham, Mane, Neelam, Ojas & Kāru.",
+      "One stop, full stop to your hair worries. Slow-infused botanical haircare handcrafted in Hyderabad — Mane, Neelam, Ojas & Kāru.",
     url: "https://www.hairlab.one",
     type: "website",
   },

@@ -3,8 +3,9 @@ import { products } from "@/lib/products";
 
 // Sitemap for Google Search Console. Real URLs only — Google ignores
 // fragment (#) URLs, so homepage sections are not listed separately.
-// Product URLs are generated from the catalog, so Resham & Neelam appear
-// automatically once they're added to src/lib/products.ts.
+// Product URLs are generated from the catalog — a product is listed here
+// only while it exists in src/lib/products.ts (its entry is the single
+// source of truth for page, sitemap and JSON-LD).
 export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://www.hairlab.one";
   const lastModified = new Date();

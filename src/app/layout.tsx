@@ -19,7 +19,7 @@ const inter = Inter({
 
 const SITE_URL = "https://www.hairlab.one";
 const SITE_DESCRIPTION =
-  "HAIR LAB. (Your Hair, Our Lab) — slow-infused botanical haircare handcrafted in Hyderabad. One stop, full stop to your hair worries. Shop Resham, Mane, Neelam, Ojas & Kāru. Ancient luxury, handcrafted for the modern age.";
+  "HAIR LAB. (Your Hair, Our Lab) — slow-infused botanical haircare handcrafted in Hyderabad. One stop, full stop to your hair worries. Shop Mane, Neelam, Ojas & Kāru. Ancient luxury, handcrafted for the modern age.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -42,7 +42,6 @@ export const metadata: Metadata = {
     "indigo hair oil",
     "neem wood comb",
     "hair mask powder",
-    "Resham hair oil",
     "Mane hibiscus oil",
     "Neelam indigo oil",
     "Ojas hair mask",
@@ -125,7 +124,7 @@ const siteJsonLd = {
       logo: "https://www.hairlab.one/hairlab-logo-green.png",
       slogan: "Ancient luxury, handcrafted for the modern age.",
       description:
-        "HAIR LAB. is a slow-infused Indian botanical haircare studio crafting Resham, Mane, Neelam, Ojas and Kāru by hand in Hyderabad — the one stop, and full stop, to your hair worries.",
+        "HAIR LAB. is a slow-infused Indian botanical haircare studio crafting Mane, Neelam, Ojas and Kāru by hand in Hyderabad — the one stop, and full stop, to your hair worries.",
       founder: { "@id": "https://www.hairlab.one/#founder" },
       address: {
         "@type": "PostalAddress",
