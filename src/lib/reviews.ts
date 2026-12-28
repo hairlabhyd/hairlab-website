@@ -14,7 +14,17 @@ export interface Review {
   createdAt: string; // ISO date
 }
 
-export const reviews: Review[] = [];
+export const reviews: Review[] = [
+  {
+    id: "rmy7j4cwh0exf8",
+    productSlug: "mane",
+    name: "E2E Test",
+    rating: 5,
+    text: "End-to-end verification review — will be removed.",
+    verified: false,
+    createdAt: "2026-12-28T17:06:28.819Z",
+  }
+];
 
 // Average + count for one product (used by the product page, homepage
 // cards and the JSON-LD aggregateRating).
