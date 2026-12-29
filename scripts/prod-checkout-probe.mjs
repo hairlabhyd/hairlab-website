@@ -210,12 +210,18 @@ try {
 
   // If the modal opened: screenshot its content, then CANCEL (no charge).
   if (modalSeen) {
-    await page.waitForTimeout(3000);
+    await page.waitForTimeout(4000);
     await page.screenshot({ path: `/tmp/probe-${MODE}-modal2.png` });
-    const modalText = await page
-      .evaluate(() => document.body.innerText.slice(0, 1500))
-      .catch(() => "");
-    mark("Modal text (first 600 chars)", modalText.slice(0, 600).replace(/\n/g, " | "));
+    // Cross-origin frames are readable via CDP — dump what the Razorpay
+    // modal ACTUALLY shows the customer (error banners included).
+    const framesText = [];
+    for (const fr of page.frames()) {
+      try {
+        const t = await fr.evaluate(() => document.body?.innerText?.slice(0, 400) || "");
+        if (t.trim()) framesText.push(t.replace(/\n+/g, " | "));
+      } catch {}
+    }
+    mark("MODAL FRAMES TEXT", JSON.stringify(framesText).slice(0, 900));
     // Try to close it.
     try {
       const close = page.locator("iframe[src*='razorpay']").first();

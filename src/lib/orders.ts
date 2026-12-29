@@ -459,6 +459,17 @@ export async function reconstructOrderFromRazorpayEntity(
     );
     return toOrder(created);
   } catch {
+    // Two concurrent requests reconstructing the same order (e.g. the
+    // verify POST and the webhook racing) — whoever wrote second lost
+    // the unique-id create. The row exists now: read it back instead
+    // of failing the payment confirmation.
+    try {
+      const existing = await db.order.findUnique({
+        where: { id },
+        include: { items: true },
+      });
+      if (existing) return toOrder(existing);
+    } catch {}
     return undefined;
   }
 }

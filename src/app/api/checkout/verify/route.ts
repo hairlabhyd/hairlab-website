@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   updateOrder,
   getOrderDurable,
+  getOrderByRazorpayIdDurable,
   claimOrderPaid,
   claimOrderPaymentSubmitted,
 } from "@/lib/orders";
@@ -87,19 +88,29 @@ export async function GET(req: NextRequest) {
 
     let internalOrderId = order_id;
 
-    if (internalOrderId) {
-      const internalOrder = await getOrderDurable(internalOrderId);
-      if (internalOrder) {
+    // ── LAG-FREE LOOKUP (live incident 2026-12-29) ──
+    // Razorpay's LIST endpoint (filter by receipt) replicates with a
+    // short delay — a just-created order can be invisible to it for
+    // up to ~40s. Fetching the order BY ITS RAZORPAY ID is immediate.
+    // The redirect carries the Razorpay order id, so prefer it.
+    let internalOrder = internalOrderId ? await getOrderDurable(internalOrderId) : undefined;
+    if (!internalOrder && razorpay_order_id) {
+      internalOrder = await getOrderByRazorpayIdDurable(razorpay_order_id);
+      if (internalOrder) internalOrderId = internalOrder.id;
+    }
+
+    if (internalOrder) {
+      {
         // Atomic claim: the Razorpay webhook races this redirect —
         // whoever claims first confirms, the loser no-ops.
-        const claimed = await claimOrderPaid(internalOrderId, {
+        const claimed = await claimOrderPaid(internalOrder.id, {
           razorpayOrderId: razorpay_order_id,
           razorpayPaymentId: razorpay_payment_id,
           razorpaySignature: razorpay_signature,
         });
 
         if (claimed) {
-          const updated = await getOrderDurable(internalOrderId);
+          const updated = await getOrderDurable(internalOrder.id);
           const final = updated || internalOrder;
           // Capped — the customer is waiting on this redirect; the
           // notification itself is best-effort and logged.
@@ -130,14 +141,35 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parsed.data;
-    // Durable lookup: this request may land on a DIFFERENT serverless
-    // instance than the one that created the order (each has its own
-    // /tmp DB). Fall back to rebuilding the row from Razorpay so a
-    // paying customer is never told "order not found".
-    const internalOrder = await getOrderDurable(data.orderId);
+    // Durable lookup — LAG-FREE first: the browser sends the Razorpay
+    // order id, and fetching THAT directly is immediate. (The
+    // receipt-list fallback can miss an order created seconds ago —
+    // Razorpay's list API replicates with a short delay — which used
+    // to break verification exactly when customers paid fastest.)
+    // This request may also land on a DIFFERENT serverless instance
+    // than the one that created the order.
+    let internalOrder: Awaited<ReturnType<typeof getOrderDurable>>;
+    internalOrder = undefined;
+    if (data.razorpayOrderId && !data.razorpayOrderId.startsWith("cod_")) {
+      internalOrder = await getOrderByRazorpayIdDurable(data.razorpayOrderId);
+    }
+    if (!internalOrder) {
+      internalOrder = await getOrderDurable(data.orderId);
+    }
+    if (!internalOrder) {
+      // One retry after a beat — list replication + instance rotation
+      // races both settle within a second or two.
+      await new Promise((r) => setTimeout(r, 1200));
+      internalOrder =
+        (data.razorpayOrderId
+          ? await getOrderByRazorpayIdDurable(data.razorpayOrderId)
+          : undefined) || (await getOrderDurable(data.orderId));
+    }
     if (!internalOrder) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
+    // The claim must target the order we actually resolved.
+    data.orderId = internalOrder.id;
 
     // ── Manual UPI: UTR claim → PENDING_CONFIRMATION (NOT paid!) ──
     // The founder verifies the credit in their UPI app and confirms
