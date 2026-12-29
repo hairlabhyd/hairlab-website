@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,6 +94,11 @@ export function CartDrawer() {
     orderId: string;
     amount: number;
   } | null>(null);
+  // Synchronous re-entrancy guard: `disabled={processing}` alone lags
+  // one render, so a rapid triple-tap could fire three identical
+  // requests before the button visually disabled. The server dedups
+  // anyway, but we simply never send duplicates.
+  const payingRef = useRef(false);
 
   // Signed-in conveniences: prefilled profile + saved addresses.
   const [signedIn, setSignedIn] = useState(false);
@@ -261,6 +266,16 @@ export function CartDrawer() {
   }
 
   async function handlePayment(forceNew = false) {
+    if (payingRef.current) return; // rapid double-tap — already running
+    payingRef.current = true;
+    try {
+      await doPayment(forceNew);
+    } finally {
+      payingRef.current = false;
+    }
+  }
+
+  async function doPayment(forceNew = false) {
     if (
       !form.customerName ||
       !form.customerEmail ||
