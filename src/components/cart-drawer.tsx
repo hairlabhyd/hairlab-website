@@ -383,6 +383,25 @@ export function CartDrawer() {
           createdAt: Date.now(),
         });
         await new Promise<void>((resolve) => {
+          let settled = false;
+          const settle = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(safety);
+            resolve();
+          };
+          // Safety net: if the gateway neither succeeds, fails nor
+          // dismisses within 3 minutes (script hiccup, mobile app
+          // switch gone wrong), un-stick the button so the customer
+          // is never trapped on an eternal "Processing…" spinner.
+          const safety = setTimeout(() => {
+            if (settled) return;
+            toast.info(
+              "The payment window took too long to respond. Your order is saved — if you already paid, check your order from the link in your email; otherwise tap Pay Now again.",
+              { duration: 9000 }
+            );
+            settle();
+          }, 180000);
           const rzp = (window as any).Razorpay({
             key: orderData.key,
             amount: orderData.amount,
@@ -420,7 +439,7 @@ export function CartDrawer() {
                 clearActiveCheckout(); // paid — nothing left to recover
                 resetCheckout();
                 router.push(`/order-confirmation?id=${orderId}`);
-                resolve();
+                settle();
               } catch (e: any) {
                 toast.error(
                   e.message ||
@@ -428,7 +447,7 @@ export function CartDrawer() {
                 );
                 // Checkout stays open with the cart intact — the order
                 // is saved; tapping Pay Now reuses it, no duplicates.
-                resolve();
+                settle();
               }
             },
             modal: {
@@ -439,7 +458,7 @@ export function CartDrawer() {
                 toast.info(
                   "Payment window closed — your order is saved. Tap Pay Now when you're ready."
                 );
-                resolve();
+                settle();
               },
             },
           });

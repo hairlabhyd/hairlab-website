@@ -27,6 +27,7 @@ import { notifyCustomer } from "@/lib/notify";
 // ─────────────────────────────────────────────────────────────────
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
 function verifySignature(rawBody: string, signature: string | null): boolean {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET;

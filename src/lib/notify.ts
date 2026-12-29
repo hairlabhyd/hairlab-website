@@ -117,6 +117,12 @@ async function sendGmail(
     const transporter = nodemailer.createTransport({
       service: "gmail",
       auth: { user: emailUser, pass: emailPass },
+      // Hard ceilings — a stalled SMTP handshake used to hang the
+      // whole checkout response for up to 60s (nodemailer defaults).
+      // Notifications must NEVER block order/payment flows.
+      connectionTimeout: 6000,
+      greetingTimeout: 6000,
+      socketTimeout: 10000,
     });
     await transporter.sendMail({
       from: `"HAIR LAB." <${emailUser}>`,
@@ -144,6 +150,7 @@ async function sendTelegram(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML" }),
+      signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -313,6 +320,7 @@ async function sendWhatsAppTemplate(
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
         },
+        signal: AbortSignal.timeout(8000),
         body: JSON.stringify({
           messaging_product: "whatsapp",
           recipient_type: "individual",

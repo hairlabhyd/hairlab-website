@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { products } from "@/lib/products";
-import { getProductReviews, getRatingSummary } from "@/lib/reviews";
 import ProductDetailClient from "./product-detail";
 
 // Server product page — the SEO half. generateMetadata gives every
@@ -143,10 +142,6 @@ export default async function ProductPage({ params }: Props) {
     },
   };
 
-  // aggregateRating — powers the ★ stars in Google search results.
-  // Included only when the product has at least one published review.
-  const { average, count } = getRatingSummary(product.slug);
-
   // Breadcrumb — reinforces the site structure to crawlers.
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
@@ -177,30 +172,10 @@ export default async function ProductPage({ params }: Props) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
       />
-      {count > 0 && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              "@context": "https://schema.org",
-              "@type": "Product",
-              name: `${product.name} — ${product.subtitle}`,
-              sku: product.id,
-              aggregateRating: {
-                "@type": "AggregateRating",
-                ratingValue: average.toFixed(1),
-                reviewCount: count,
-                bestRating: "5",
-                worstRating: "1",
-              },
-            }),
-          }}
-        />
-      )}
-      <ProductDetailClient
-        slug={slug}
-        publishedReviews={getProductReviews(product.slug)}
-      />
+      {/* Live aggregateRating JSON-LD is injected client-side by
+          <RatingsJsonLd/> (src/components/live-ratings.tsx) as soon as
+          real ratings exist — no fake data, always current. */}
+      <ProductDetailClient slug={slug} />
     </>
   );
 }

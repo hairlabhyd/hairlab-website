@@ -104,6 +104,24 @@ model Review {
   createdAt   DateTime @default(now())
 }
 
+// ── INSTANT STAR RATINGS (2026-12-29) ──
+// One rating per product per anonymous device (updatable by that
+// device). No text, no approval, no manual work — the aggregate
+// (average + count) renders live on the storefront. The row key is
+// "slug:deviceId" so merges across serverless instances are idempotent.
+// Durable mirror: when BLOB_READ_WRITE_TOKEN is configured, ratings
+// also sync to Vercel Blob so they survive instance recycling.
+model Rating {
+  id          String   @id // "<slug>:<deviceId>"
+  productSlug String
+  rating      Int // 1-5
+  deviceId    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([productSlug, deviceId])
+}
+
 // Customer accounts (email-keyed, created on first email-OTP login or
 // first guest order). Profile fields are the last details used at
 // checkout, so returning customers get prefilled forms.

@@ -49,6 +49,8 @@ const VerifySchema = z.object({
     .optional(),
 });
 
+export const maxDuration = 30;
+
 // GET handler — for Razorpay redirect callback
 // Razorpay redirects here after payment with query params:
 // ?razorpay_payment_id=xxx&razorpay_order_id=xxx&razorpay_signature=xxx
@@ -99,7 +101,12 @@ export async function GET(req: NextRequest) {
         if (claimed) {
           const updated = await getOrderDurable(internalOrderId);
           const final = updated || internalOrder;
-          await notifyCustomer(final, "payment_received");
+          // Capped — the customer is waiting on this redirect; the
+          // notification itself is best-effort and logged.
+          await Promise.race([
+            notifyCustomer(final, "payment_received"),
+            new Promise((r) => setTimeout(r, 5000)),
+          ]).catch(() => {});
         }
       }
     }
@@ -327,7 +334,12 @@ export async function POST(req: NextRequest) {
     }
 
     const updated = await getOrderDurable(data.orderId);
-    await notifyCustomer(updated || internalOrder, "payment_received");
+    // Capped — a slow WhatsApp/email API must not hold the customer's
+    // success response hostage after they already paid.
+    await Promise.race([
+      notifyCustomer(updated || internalOrder, "payment_received"),
+      new Promise((r) => setTimeout(r, 6000)),
+    ]).catch(() => {});
 
     return NextResponse.json({
       success: true,

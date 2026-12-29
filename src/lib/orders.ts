@@ -415,7 +415,11 @@ export async function reconstructOrderFromRazorpayEntity(
       return m ? { productId: m[1], quantity: parseInt(m[2], 10) } : null;
     })
     .filter(Boolean) as { productId: string; quantity: number }[];
-  if (!lines.length) return undefined; // pre-durability order — nothing to rebuild from
+  // Orders created before the full-notes fix have no items note. Still
+  // rebuild them (empty items) so their PAYMENT can be confirmed by the
+  // webhook/verify and the customer gets their order page — an empty
+  // items list never matches a cart signature, so the reuse/duplicate
+  // guards can never pick it up by mistake.
 
   const itemRows = lines.map(({ productId, quantity }) => {
     const product = staticProducts.find((p) => p.id === productId);

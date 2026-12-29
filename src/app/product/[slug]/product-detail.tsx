@@ -16,8 +16,12 @@ import {
 } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import { WhatsAppShare } from "@/components/whatsapp-share";
-import { ReviewsSection, StarDisplay } from "@/components/reviews";
-import type { Review } from "@/lib/reviews";
+import {
+  LiveRatingsProvider,
+  RatingStars,
+  RatingsSection,
+  RatingsJsonLd,
+} from "@/components/live-ratings";
 import { toast } from "sonner";
 import Link from "next/link";
 
@@ -95,10 +99,8 @@ const usageGuides: Record<string, { steps: string[]; note: string }> = {
 // interactive parts (tabs, cart, router back).
 export default function ProductDetailClient({
   slug,
-  publishedReviews,
 }: {
   slug: string;
-  publishedReviews: Review[];
 }) {
   const router = useRouter();
   const [product, setProduct] = useState<Product | null>(null);
@@ -164,7 +166,9 @@ export default function ProductDetailClient({
   const soldOut = product.stock === 0;
 
   return (
+    <LiveRatingsProvider slugs={[product.slug]}>
     <div className="min-h-screen bg-[#F4ECD8]">
+      <RatingsJsonLd slug={product.slug} name={product.name} />
       {/* Back button */}
       <div className="sticky top-0 z-30 bg-[#1A3D2A] text-[#F4ECD8] shadow-lg">
         <div className="max-w-5xl mx-auto px-5 sm:px-8 h-14 flex items-center justify-between">
@@ -251,27 +255,10 @@ export default function ProductDetailClient({
               <p className="font-[family-name:var(--font-playfair)] text-4xl text-[#2C2416] mt-1">
                 ₹{price}
               </p>
-              {publishedReviews.length > 0 && (
-                <button
-                  onClick={() => setActiveTab("reviews")}
-                  className="flex items-center gap-2 mt-2 group"
-                  aria-label="See reviews"
-                >
-                  <StarDisplay
-                    rating={
-                      publishedReviews.reduce((s, r) => s + r.rating, 0) /
-                      publishedReviews.length
-                    }
-                  />
-                  <span className="text-xs text-[#2C2416]/60 group-hover:text-[#2C2416] transition-colors">
-                    {(
-                      publishedReviews.reduce((s, r) => s + r.rating, 0) /
-                      publishedReviews.length
-                    ).toFixed(1)} ({publishedReviews.length} review
-                    {publishedReviews.length > 1 ? "s" : ""})
-                  </span>
-                </button>
-              )}
+              {/* Live rating — auto-updates the moment anyone rates */}
+              <div className="mt-2">
+                <RatingStars slug={product.slug} size="md" />
+              </div>
             </div>
 
             {/* Tabs */}
@@ -304,7 +291,7 @@ export default function ProductDetailClient({
                     : "border-transparent text-[#2C2416]/50 hover:text-[#2C2416]"
                 }`}
               >
-                Reviews{publishedReviews.length > 0 ? ` (${publishedReviews.length})` : ""}
+                Ratings
               </button>
             </div>
 
@@ -318,12 +305,7 @@ export default function ProductDetailClient({
                 </div>
               )}
 
-              {activeTab === "reviews" && (
-                <ReviewsSection
-                  productSlug={product.slug}
-                  publishedReviews={publishedReviews}
-                />
-              )}
+              {activeTab === "reviews" && <RatingsSection slug={product.slug} />}
 
               {activeTab === "usage" && (
                 <div className="space-y-4">
@@ -468,5 +450,6 @@ export default function ProductDetailClient({
         </div>
       </div>
     </div>
+    </LiveRatingsProvider>
   );
 }

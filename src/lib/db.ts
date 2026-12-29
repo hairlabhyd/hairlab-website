@@ -100,6 +100,15 @@ async function ensureSchema(client: PrismaClient) {
       "verified" BOOLEAN NOT NULL DEFAULT 0,
       "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`
+    await client.$executeRaw`CREATE TABLE IF NOT EXISTS "Rating" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "productSlug" TEXT NOT NULL,
+      "rating" INTEGER NOT NULL,
+      "deviceId" TEXT NOT NULL,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`
+    await client.$executeRaw`CREATE UNIQUE INDEX IF NOT EXISTS "Rating_slug_device_key" ON "Rating"("productSlug", "deviceId")`
     await client.$executeRaw`CREATE TABLE IF NOT EXISTS "Customer" (
       "id" TEXT PRIMARY KEY NOT NULL,
       "email" TEXT NOT NULL,

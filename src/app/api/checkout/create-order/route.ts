@@ -85,6 +85,8 @@ function normalizePhone(p: string): string {
   return digits; // 10 digits
 }
 
+export const maxDuration = 30;
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -238,6 +240,20 @@ export async function POST(req: NextRequest) {
     let order: Order | null = null;
     let reusedOrder = false;
     if (data.paymentMethod === "online" && !data.forceNew) {
+      // ── ONE durable view, one API round trip ──
+      // Pull this phone's Razorpay orders from the last hour ONCE and
+      // answer both questions from it: (a) was this exact cart already
+      // PAID (double-charge guard)? (b) is there a still-open order to
+      // REUSE (dismissed modal / declined bank / network blip)?
+      // Local-first: the local DB is checked first; Razorpay is the
+      // cross-instance truth (notes carry the phone + items).
+      let rzpForPhone: Awaited<ReturnType<typeof findRazorpayOrdersForPhone>> = [];
+      try {
+        rzpForPhone = await findRazorpayOrdersForPhone(phone, 60 * 60 * 1000);
+      } catch {
+        /* gateway hiccup — fall through to normal creation */
+      }
+
       let paid = await findRecentPaidOrder({
         phone,
         itemsTotal: totals.itemsTotal,
@@ -246,25 +262,20 @@ export async function POST(req: NextRequest) {
       let paidViaRazorpay = false;
       if (!paid) {
         // Cross-instance: rebuild the answer from Razorpay's notes.
-        try {
-          const rzpForPhone = await findRazorpayOrdersForPhone(phone, 60 * 60 * 1000);
-          const paidMatch = rzpForPhone.find(
-            (o) =>
-              o.status === "paid" &&
-              o.notes?.items === itemsSignatureNote(
-                data.items.map((i) => ({ id: i.id, quantity: i.quantity }))
-              )
-          );
-          if (paidMatch) {
-            const reconstructed = await reconstructOrderFromRazorpayEntity(paidMatch);
-            if (reconstructed) {
-              paid = reconstructed;
-              paidViaRazorpay = true;
-            }
+        const paidMatch = rzpForPhone.find(
+          (o) =>
+            o.status === "paid" &&
+            o.notes?.items === itemsSignatureNote(
+              data.items.map((i) => ({ id: i.id, quantity: i.quantity }))
+            )
+        );
+        if (paidMatch) {
+          const reconstructed = await reconstructOrderFromRazorpayEntity(paidMatch);
+          if (reconstructed) {
+            paid = reconstructed;
+            paidViaRazorpay = true;
           }
-        } catch {
-          /* gateway hiccup — fall through to normal creation */
-          }
+        }
       }
       if (paid) {
         console.log(
@@ -288,23 +299,19 @@ export async function POST(req: NextRequest) {
         // customer's still-open order (and its still-open Razorpay
         // order). Reusing it keeps ONE order per cart per window no
         // matter how instances rotate.
-        try {
-          const rzpForPhone = await findRazorpayOrdersForPhone(phone, 10 * 60 * 1000);
-          const reusable = rzpForPhone
-            .filter(
-              (o) =>
-                o.status !== "paid" &&
-                o.notes?.items === itemsSignatureNote(
-                  data.items.map((i) => ({ id: i.id, quantity: i.quantity }))
-                )
-            )
-            .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
-          if (reusable) {
-            const reconstructed = await reconstructOrderFromRazorpayEntity(reusable);
-            if (reconstructed) dupe = reconstructed;
-          }
-        } catch {
-          /* gateway hiccup — create fresh below */
+        const reusable = rzpForPhone
+          .filter(
+            (o) =>
+              o.status !== "paid" &&
+              o.notes?.items === itemsSignatureNote(
+                data.items.map((i) => ({ id: i.id, quantity: i.quantity }))
+              ) &&
+              (o.created_at || 0) * 1000 > Date.now() - 10 * 60 * 1000
+          )
+          .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
+        if (reusable) {
+          const reconstructed = await reconstructOrderFromRazorpayEntity(reusable);
+          if (reconstructed) dupe = reconstructed;
         }
       }
       if (dupe) {
@@ -406,11 +413,6 @@ export async function POST(req: NextRequest) {
     // UPI intent + QR + cards + netbanking + wallets, all inside the
     // hosted Standard Checkout modal; verification happens server-side
     // in /api/checkout/verify + the payment.captured webhook.
-    if (!reusedOrder) {
-      // Founder ping only for genuinely new orders (not retries).
-      await notifyFounder(fullOrder, "new_order");
-    }
-
     const razorpay = getRazorpay()!;
 
     // Reuse the still-open Razorpay order when it exists (retry after
@@ -419,17 +421,46 @@ export async function POST(req: NextRequest) {
     let razorpayOrderId = fullOrder.razorpayOrderId || null;
     if (!razorpayOrderId) {
       try {
-        const razorpayOrder = await razorpay.orders.create({
-          amount: totals.total,
-          currency: "INR",
-          receipt: fullOrder.id,
-          notes: {
-            customerName: data.customerName,
-            customerEmail: data.customerEmail,
-            customerPhone: phone,
-            paymentMethod: data.paymentMethod,
-          },
-        });
+        // ⏱ Hard 15s ceiling on the gateway call — if Razorpay hangs,
+        // tell the customer to retry instead of letting the function
+        // time out with an opaque 504.
+        const razorpayOrder = (await Promise.race([
+          razorpay.orders.create({
+            amount: totals.total,
+            currency: "INR",
+            receipt: fullOrder.id,
+            // ── FULL ORDER PAYLOAD IN NOTES (live incident 2026-12-29) ──
+            // The order DB is a per-instance /tmp SQLite on Vercel:
+            // verify / webhook / tracking can land on a DIFFERENT
+            // instance that has never seen this order. These notes are
+            // the durable copy the app rebuilds order rows from
+            // (receipt = our HL-XXXXXX id). Without them a successful
+            // payment could not be confirmed — the exact "shows a
+            // message, returns to the same page" live failure.
+            notes: {
+              customerName: data.customerName.slice(0, 60),
+              customerEmail: data.customerEmail.toLowerCase().slice(0, 80),
+              customerPhone: phone,
+              paymentMethod: data.paymentMethod,
+              // EXACTLY the itemsSignatureNote() format ("manex1|karux2")
+              // so the paid/reuse matchers can compare directly.
+              items: itemsSignature.slice(0, 200),
+              itemsTotal: String(totals.itemsTotal),
+              shipping: String(totals.shipping),
+              codFee: String(totals.codFee),
+              shippingAddress: data.shippingAddress.slice(0, 200),
+              shippingCity: data.shippingCity.slice(0, 60),
+              shippingPincode: data.shippingPincode,
+              shippingState: data.shippingState.slice(0, 60),
+            },
+          }),
+          new Promise((_, reject) =>
+            setTimeout(
+              () => reject(new Error("Razorpay order creation timed out")),
+              15000
+            )
+          ),
+        ])) as { id: string };
         razorpayOrderId = razorpayOrder.id;
         await updateOrder(fullOrder.id, { razorpayOrderId });
       } catch (rpError: any) {
@@ -449,6 +480,18 @@ export async function POST(req: NextRequest) {
           { status: 502 }
         );
       }
+    }
+
+    // Founder ping only for genuinely new orders (not retries) — and
+    // NEVER in the critical path: Gmail SMTP can take seconds (or hang
+    // for a minute when throttled), which used to delay the customer's
+    // payment parameters after the Pay Now tap. Capped at 3s; the
+    // notification continues in the background and is logged either way.
+    if (!reusedOrder) {
+      void Promise.race([
+        notifyFounder(fullOrder, "new_order"),
+        new Promise((r) => setTimeout(r, 3000)),
+      ]).catch(() => {});
     }
 
     return NextResponse.json({
