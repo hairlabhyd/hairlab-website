@@ -305,6 +305,44 @@ export async function findRecentDuplicateOrder(opts: {
   return rows[0] ? toOrder(rows[0]) : undefined;
 }
 
+// Double-charge guard: a recently PAID order for the same phone and
+// the same exact cart. Scenario: the customer paid, Android Chrome
+// discarded the tab while they were in their UPI app, they came back
+// to a homepage that showed no confirmation — so they re-checked-out
+// the same cart. Without this check the duplicate guard above (which
+// only matches CREATED) would let a SECOND order be created and paid.
+// The create-order API uses this to answer "alreadyPaid" instead.
+export async function findRecentPaidOrder(opts: {
+  phone: string;
+  itemsTotal: number;
+  itemsSignature?: string;
+  withinMs?: number; // default 60 minutes
+}): Promise<Order | undefined> {
+  const db = await getDb();
+  const since = new Date(Date.now() - (opts.withinMs ?? 60 * 60 * 1000));
+  let rows = await db.order.findMany({
+    where: {
+      customerPhone: opts.phone,
+      paymentMethod: "online",
+      status: { in: ["PAID", "PREPARING", "PACKED", "SHIPPED", "DELIVERED"] },
+      itemsTotal: opts.itemsTotal,
+      createdAt: { gte: since },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+    include: { items: true },
+  });
+  if (opts.itemsSignature) {
+    const sig = (items: { productId: string; quantity: number }[]) =>
+      items
+        .map((i) => `${i.productId}x${i.quantity}`)
+        .sort()
+        .join("|");
+    rows = rows.filter((r: any) => sig(r.items || []) === opts.itemsSignature);
+  }
+  return rows[0] ? toOrder(rows[0]) : undefined;
+}
+
 // Count recent orders for a phone (abuse guard on create-order).
 export async function countRecentOrdersForPhone(
   phone: string,

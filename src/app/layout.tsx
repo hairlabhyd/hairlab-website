@@ -4,6 +4,7 @@ import "./globals.css";
 import { Toaster } from "sonner";
 import { IntroAnimation } from "@/components/intro-animation";
 import { CartDrawer } from "@/components/cart-drawer";
+import { CheckoutRecovery } from "@/components/checkout-recovery";
 
 const playfair = Playfair_Display({
   variable: "--font-playfair",
@@ -196,6 +197,9 @@ export default function RootLayout({
       >
         <IntroAnimation />
         <CartDrawer />
+        {/* Recovers in-flight payments after reload / UPI-app round
+            trips, and explains ?payment=failed redirects. */}
+        <CheckoutRecovery />
         {children}
         <Toaster
           position="top-center"

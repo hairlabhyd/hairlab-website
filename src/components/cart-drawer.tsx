@@ -14,6 +14,13 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { useCart } from "@/lib/cart";
+import { ensureRazorpay } from "@/lib/razorpay-client";
+import {
+  saveActiveCheckout,
+  clearActiveCheckout,
+  RESUME_CHECKOUT_EVENT,
+  type ActiveCheckout,
+} from "@/lib/checkout-session";
 import {
   Minus,
   Plus,
@@ -30,6 +37,7 @@ import {
   SHIPPING_FEE,
   COD_FEE,
 } from "@/lib/pricing";
+import { products } from "@/lib/products";
 
 function formatPrice(paise: number) {
   return `₹${(paise / 100).toFixed(0)}`;
@@ -80,6 +88,12 @@ export function CartDrawer() {
   const [showShippingInfo, setShowShippingInfo] = useState(false);
   const [showCodInfo, setShowCodInfo] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  // Set when the server reports this exact cart was already paid for
+  // recently — we show a clear dialog instead of charging twice.
+  const [alreadyPaidOrder, setAlreadyPaidOrder] = useState<{
+    orderId: string;
+    amount: number;
+  } | null>(null);
 
   // Signed-in conveniences: prefilled profile + saved addresses.
   const [signedIn, setSignedIn] = useState(false);
@@ -150,8 +164,59 @@ export function CartDrawer() {
   }, []);
 
   useEffect(() => {
-    if (checkoutOpen) loadSession();
+    if (checkoutOpen) {
+      loadSession();
+      // Pre-warm the gateway script the moment the checkout opens —
+      // by the time the customer taps Pay Now, checkout.js is ready
+      // even on slow connections (the #1 live failure we fixed).
+      void ensureRazorpay();
+    }
   }, [checkoutOpen, loadSession]);
+
+  // Recovery banner → reopen this checkout prefilled with the saved
+  // order's details. The server reuses the SAME order (no duplicates,
+  // no second charge) — the customer just confirms and pays.
+  useEffect(() => {
+    const onResume = (e: Event) => {
+      const detail = (e as CustomEvent).detail?.session as
+        | ActiveCheckout
+        | undefined;
+      closeCart();
+      if (detail?.form) {
+        setForm((f) => ({ ...f, ...detail.form }));
+      }
+      // Cart got cleared while they were away? Bring the saved items
+      // back (at today's catalog prices — the server re-prices anyway)
+      // so "Complete payment" is always actually payable.
+      if (detail?.items?.length && useCart.getState().items.length === 0) {
+        for (const line of detail.items) {
+          const product = products.find((p) => p.id === line.id);
+          if (product && !product.hidden) {
+            useCart
+              .getState()
+              .addItem(
+                {
+                  id: product.id,
+                  slug: product.slug,
+                  name: product.name,
+                  subtitle: product.subtitle,
+                  price: product.price,
+                  image: product.image,
+                  accentFrom: product.accentFrom,
+                  accentTo: product.accentTo,
+                },
+                line.quantity
+              );
+          }
+        }
+      }
+      setPaymentMethod("online");
+      setCheckoutOpen(true);
+    };
+    window.addEventListener(RESUME_CHECKOUT_EVENT, onResume);
+    return () => window.removeEventListener(RESUME_CHECKOUT_EVENT, onResume);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Buy Now from a product page: the store flags directCheckout —
   // open the checkout sheet immediately (cart sheet is skipped).
@@ -195,7 +260,7 @@ export function CartDrawer() {
     setPaymentMethod("online");
   }
 
-  async function handlePayment() {
+  async function handlePayment(forceNew = false) {
     if (
       !form.customerName ||
       !form.customerEmail ||
@@ -220,6 +285,23 @@ export function CartDrawer() {
     setProcessing(true);
 
     try {
+      // ── Gateway readiness gate (the #1 live failure, fixed) ──
+      // checkout.js loads async; on slow networks it may not be ready
+      // yet. Calling window.Razorpay() anyway crashed with a raw
+      // "window.Razorpay is not a function" toast and the customer
+      // was stranded on this page. Wait for the script (with retry);
+      // only proceed when the modal can actually open.
+      if (paymentMethod === "online") {
+        const gatewayReady = await ensureRazorpay();
+        if (!gatewayReady) {
+          toast.error(
+            "We couldn't load the payment window — this is usually a slow or filtered connection. Check your internet and try again, or choose Cash on Delivery.",
+            { duration: 7000 }
+          );
+          return; // cart + form stay exactly as they are
+        }
+      }
+
       const createRes = await fetch("/api/checkout/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -229,6 +311,9 @@ export function CartDrawer() {
           // are sent, so displayed totals always match charged totals.
           items: items.map((i) => ({ id: i.id, quantity: i.quantity })),
           paymentMethod,
+          // "Buy another" after the already-paid dialog: skip the
+          // paid-order guard and place a genuinely fresh order.
+          forceNew,
         }),
       });
 
@@ -254,12 +339,34 @@ export function CartDrawer() {
         return;
       }
 
+      // ── Already paid for this exact cart (double-charge guard) ──
+      // The customer paid, lost the confirmation page (UPI-app round
+      // trip, reload), came back and tried the same cart again. Never
+      // open a second charge for it — show the paid order instead.
+      if (orderData.alreadyPaid) {
+        setAlreadyPaidOrder({
+          orderId: orderData.orderId,
+          amount: orderData.amount,
+        });
+        return; // finally { setProcessing(false) }
+      }
+
       // Razorpay hosted checkout — the PRIMARY payment journey.
       // On mobile the customer can pick a UPI app (intent opens with
       // the amount prefilled and returns here), on desktop UPI shows a
       // QR; cards / netbanking / wallets all live in the same modal.
       // Verification happens server-side the moment the modal returns.
       if (orderData.key && orderData.razorpayOrderId) {
+        // Remember the in-flight order so a page reload or UPI-app
+        // round trip can be recovered (banner / auto-redirect) instead
+        // of stranding the customer on a homepage that forgot them.
+        saveActiveCheckout({
+          orderId: orderData.orderId,
+          amount: orderData.amount,
+          form: { ...form },
+          items: items.map((i) => ({ id: i.id, quantity: i.quantity })),
+          createdAt: Date.now(),
+        });
         await new Promise<void>((resolve) => {
           const rzp = (window as any).Razorpay({
             key: orderData.key,
@@ -295,6 +402,7 @@ export function CartDrawer() {
                 }
                 toast.success("Payment successful!");
                 const orderId = orderData.orderId;
+                clearActiveCheckout(); // paid — nothing left to recover
                 resetCheckout();
                 router.push(`/order-confirmation?id=${orderId}`);
                 resolve();
@@ -322,8 +430,11 @@ export function CartDrawer() {
           });
           rzp.on?.("payment.failed", (resp: any) => {
             toast.error(
-              resp?.error?.description ||
-                "The payment didn't go through. You can try again — no money was taken."
+              (resp?.error?.description
+                ? `${resp.error.description} — `
+                : "") +
+                "no money was taken. Try another method, or choose Cash on Delivery.",
+              { duration: 7000 }
             );
           });
           rzp.open();
@@ -334,7 +445,12 @@ export function CartDrawer() {
       toast.error("Could not start the payment. Please try again, or choose Cash on Delivery.");
     } catch (e: any) {
       console.error(e);
-      toast.error(e.message || "Something went wrong");
+      // Never surface raw internals (e.g. TypeErrors) to a customer.
+      const raw = String(e?.message || "");
+      const msg = /Razorpay|is not a function|Cannot read/.test(raw)
+        ? "The payment window couldn't open. Please try again — your order is saved, or choose Cash on Delivery."
+        : raw || "Something went wrong";
+      toast.error(msg, { duration: 7000 });
     } finally {
       setProcessing(false);
     }
@@ -924,9 +1040,63 @@ export function CartDrawer() {
             </div>
           )}
 
+          {/* Already-paid guard dialog (double-charge protection) */}
+          {alreadyPaidOrder && (
+            <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-[#2C2416]/60 backdrop-blur-sm">
+              <div className="bg-[#F4ECD8] max-w-md w-full rounded-sm shadow-2xl border border-[#B8860B]/30 overflow-hidden">
+                <div className="bg-[#1A3D2A] text-[#F4ECD8] px-5 py-4 flex items-center justify-between">
+                  <span className="text-[11px] tracking-[0.3em] uppercase font-medium">
+                    This order is already paid
+                  </span>
+                  <button
+                    onClick={() => setAlreadyPaidOrder(null)}
+                    className="text-[#F4ECD8]/60 hover:text-[#F4ECD8] p-1"
+                    aria-label="Close"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="p-6 space-y-4">
+                  <p className="text-sm text-[#2C2416]/85 leading-relaxed">
+                    You recently paid <strong>{formatPrice(alreadyPaidOrder.amount)}</strong> for
+                    order <strong>{alreadyPaidOrder.orderId}</strong> with these exact items — so
+                    we didn&apos;t open payment again. Nothing has been charged a second time.
+                  </p>
+                  <p className="text-sm text-[#2C2416]/70 leading-relaxed">
+                    If you were trying to finish that payment, view the order below. If you
+                    genuinely want another one, place a fresh order.
+                  </p>
+                </div>
+                <div className="px-6 py-4 bg-[#FBF6E9] border-t border-[#2C2416]/8 flex flex-col sm:flex-row gap-2 justify-end">
+                  <Button
+                    onClick={() => {
+                      const id = alreadyPaidOrder.orderId;
+                      setAlreadyPaidOrder(null);
+                      resetCheckout();
+                      router.push(`/order-confirmation?id=${id}`);
+                    }}
+                    variant="outline"
+                    className="bg-[#F4ECD8] border-[#2C2416]/15 text-[#2C2416] rounded-full px-4 text-[10px] tracking-[0.2em] uppercase"
+                  >
+                    View my order
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      setAlreadyPaidOrder(null);
+                      void handlePayment(true); // forceNew — a genuinely fresh order
+                    }}
+                    className="bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-full px-4 text-[10px] tracking-[0.2em] uppercase"
+                  >
+                    Place a new order
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="border-t border-[#2C2416]/10 px-5 py-4 bg-[#FBF6E9]">
             <Button
-              onClick={handlePayment}
+              onClick={() => void handlePayment()}
               disabled={processing}
               className={`w-full rounded-full py-6 text-[12px] tracking-[0.2em] uppercase transition-all ${
                 processing

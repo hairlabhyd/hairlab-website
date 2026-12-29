@@ -3,6 +3,7 @@ import {
   createOrder,
   updateOrder,
   findRecentDuplicateOrder,
+  findRecentPaidOrder,
   countRecentOrdersForPhone,
   type Order,
 } from "@/lib/orders";
@@ -53,6 +54,10 @@ const CheckoutSchema = z.object({
     .regex(/^\d{6}$/, "Enter a valid 6-digit pincode"),
   shippingState: z.string().trim().min(2).max(60),
   paymentMethod: z.enum(["online", "cod", "upi"]).default("online"),
+  // "Buy another" after the already-paid dialog: the customer
+  // explicitly wants a SECOND order for a cart they recently paid
+  // for. Skips the double-charge guard below on their instruction.
+  forceNew: z.boolean().optional().default(false),
   // id + quantity ONLY — price/name come from the server catalog.
   items: z
     .array(
@@ -209,9 +214,33 @@ export async function POST(req: NextRequest) {
     // network blip interrupted checkout. They tap Pay Now again, we
     // hand back the SAME order (and its still-open Razorpay order)
     // rather than stacking twins.
+    //
+    // ── DOUBLE-CHARGE GUARD (runs first, unless forceNew) ──
+    // If this exact cart was already PAID for in the last hour, the
+    // customer almost certainly paid, lost the confirmation page
+    // (UPI-app round trip / tab discard), and is trying again in a
+    // panic. Answer alreadyPaid — the client shows their paid order
+    // instead of opening a second charge. (The client offers "place
+    // a new order" for a genuine second purchase → forceNew.)
     let order: Order | null = null;
     let reusedOrder = false;
-    if (data.paymentMethod === "online") {
+    if (data.paymentMethod === "online" && !data.forceNew) {
+      const paid = await findRecentPaidOrder({
+        phone,
+        itemsTotal: totals.itemsTotal,
+        itemsSignature,
+      });
+      if (paid) {
+        console.log(
+          `🛡️ Double-charge guard: ${data.customerName} re-checked-out paid order ${paid.id} — returning alreadyPaid`
+        );
+        return NextResponse.json({
+          alreadyPaid: true,
+          orderId: paid.id,
+          amount: paid.amount,
+        });
+      }
+
       const dupe = await findRecentDuplicateOrder({
         phone,
         paymentMethod: "online",

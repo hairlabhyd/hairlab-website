@@ -71,7 +71,16 @@ export async function GET(req: NextRequest) {
     );
 
     if (expectedSignature !== razorpay_signature) {
-      return NextResponse.redirect("https://www.hairlab.one?payment=failed");
+      // Signature mismatch → never mark paid. Land the customer on
+      // their ORDER page (which explains the state and offers retry)
+      // when we know the order, instead of a homepage param nothing
+      // reads. The homepage fallback still carries ?payment=failed,
+      // which <CheckoutRecovery/> now explains with a toast.
+      return NextResponse.redirect(
+        order_id
+          ? `https://www.hairlab.one/order-confirmation?id=${encodeURIComponent(order_id)}&payment=failed`
+          : "https://www.hairlab.one?payment=failed"
+      );
     }
 
     let internalOrderId = order_id;

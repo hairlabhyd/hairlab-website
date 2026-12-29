@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { customerJourney, type OrderStatus } from "@/lib/order-state";
+import { ensureRazorpay } from "@/lib/razorpay-client";
+import { getActiveCheckout, clearActiveCheckout } from "@/lib/checkout-session";
 import {
   Check,
   Phone,
@@ -96,68 +98,89 @@ function OrderConfirmationContent() {
   function payNow() {
     if (!order?.razorpayOrderId || !order?.key || paying) return;
     setPaying(true);
-    try {
-      const rzp = (window as any).Razorpay({
-        key: order.key,
-        amount: order.amount,
-        currency: "INR",
-        name: "HAIR LAB.",
-        description: "Ancient Luxury, Handcrafted",
-        image: "/logo.png",
-        order_id: order.razorpayOrderId,
-        notes: { internalOrderId: order.id },
-        theme: { color: "#1A3D2A" },
-        handler: async (response: any) => {
-          try {
-            const verifyRes = await fetch("/api/checkout/verify", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                orderId: order.id,
-                razorpayOrderId: response.razorpay_order_id,
-                razorpayPaymentId: response.razorpay_payment_id,
-                razorpaySignature: response.razorpay_signature,
-                paymentMethod: "online",
-              }),
-            });
-            if (!verifyRes.ok) {
-              const err = await verifyRes.json().catch(() => ({}));
-              throw new Error(err.error || "Payment verification failed");
+    // Wait for checkout.js like the main checkout does — a slow
+    // connection must never crash this retry button either.
+    ensureRazorpay()
+      .then((ready) => {
+        if (!ready) {
+          toast.error(
+            "We couldn't load the payment window — check your connection and try again, or WhatsApp us."
+          );
+          setPaying(false);
+          return;
+        }
+        const rzp = (window as any).Razorpay({
+          key: order.key,
+          amount: order.amount,
+          currency: "INR",
+          name: "HAIR LAB.",
+          description: "Ancient Luxury, Handcrafted",
+          image: "/logo.png",
+          order_id: order.razorpayOrderId,
+          notes: { internalOrderId: order.id },
+          theme: { color: "#1A3D2A" },
+          handler: async (response: any) => {
+            try {
+              const verifyRes = await fetch("/api/checkout/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  orderId: order.id,
+                  razorpayOrderId: response.razorpay_order_id,
+                  razorpayPaymentId: response.razorpay_payment_id,
+                  razorpaySignature: response.razorpay_signature,
+                  paymentMethod: "online",
+                }),
+              });
+              if (!verifyRes.ok) {
+                const err = await verifyRes.json().catch(() => ({}));
+                throw new Error(err.error || "Payment verification failed");
+              }
+              toast.success("Payment successful!");
+              // Paid via this retry page → the recovery banner (if any)
+              // must not linger or auto-redirect anymore.
+              try {
+                if (getActiveCheckout()?.orderId === order.id) {
+                  clearActiveCheckout();
+                }
+              } catch {
+                /* non-fatal */
+              }
+              // Instant refresh — the poll catches up anyway.
+              fetch(`/api/orders/${order.id}`, { cache: "no-store" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => d && setOrder(d))
+                .catch(() => {});
+            } catch (e: any) {
+              toast.error(
+                e.message ||
+                  "We couldn't verify this payment. If money left your account it is safe — WhatsApp us."
+              );
+            } finally {
+              setPaying(false);
             }
-            toast.success("Payment successful!");
-            // Instant refresh — the poll catches up anyway.
-            fetch(`/api/orders/${order.id}`, { cache: "no-store" })
-              .then((r) => (r.ok ? r.json() : null))
-              .then((d) => d && setOrder(d))
-              .catch(() => {});
-          } catch (e: any) {
-            toast.error(
-              e.message ||
-                "We couldn't verify this payment. If money left your account it is safe — WhatsApp us."
-            );
-          } finally {
-            setPaying(false);
-          }
-        },
-        modal: {
-          ondismiss: () => {
-            setPaying(false);
-            toast.info("Payment window closed — your order is saved. Tap Pay now whenever you're ready.");
           },
-        },
-      });
-      rzp.on?.("payment.failed", (resp: any) => {
+          modal: {
+            ondismiss: () => {
+              setPaying(false);
+              toast.info("Payment window closed — your order is saved. Tap Pay now whenever you're ready.");
+            },
+          },
+        });
+        rzp.on?.("payment.failed", (resp: any) => {
+          setPaying(false);
+          toast.error(
+            (resp?.error?.description ? `${resp.error.description} — ` : "") +
+              "no money was taken. Try another method, or WhatsApp us.",
+            { duration: 7000 }
+          );
+        });
+        rzp.open();
+      })
+      .catch(() => {
         setPaying(false);
-        toast.error(
-          resp?.error?.description ||
-            "The payment didn't go through. You can try again — no money was taken."
-        );
+        toast.error("Couldn't open the payment window. Please try again.");
       });
-      rzp.open();
-    } catch {
-      setPaying(false);
-      toast.error("Couldn't open the payment window. Please try again.");
-    }
   }
 
   if (loading) {
