@@ -5,6 +5,11 @@
 
 import { getDb } from "./db";
 import { products as staticProducts } from "./products";
+import {
+  type OrderStatus,
+  canTransition,
+  isPaidStatus,
+} from "./order-state";
 
 export interface OrderItem {
   id: string;
@@ -12,6 +17,8 @@ export interface OrderItem {
   price: number;
   quantity: number;
 }
+
+export type PaymentMethod = "online" | "cod" | "upi";
 
 export interface Order {
   id: string;
@@ -29,10 +36,10 @@ export interface Order {
   itemsTotal: number;
   shipping: number;
   codFee: number;
-  paymentMethod: "online" | "cod" | "upi";
+  paymentMethod: PaymentMethod;
   utr?: string;
   currency: string;
-  status: "CREATED" | "PAID" | "FAILED" | "PENDING_CONFIRMATION" | "CONFIRMED" | "SHIPPED";
+  status: OrderStatus;
   createdAt: string;
   items: OrderItem[];
 }
@@ -60,7 +67,7 @@ export async function createOrder(data: {
   shippingPincode: string;
   shippingState: string;
   items: OrderItem[];
-  paymentMethod?: "online" | "cod" | "upi";
+  paymentMethod?: PaymentMethod;
 }): Promise<Order> {
   const db = await getDb();
   const itemsTotal = data.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
@@ -74,7 +81,7 @@ export async function createOrder(data: {
         data: {
           id: generateOrderNumber(),
           customerName: data.customerName,
-          customerEmail: data.customerEmail,
+          customerEmail: data.customerEmail.toLowerCase(),
           customerPhone: data.customerPhone,
           shippingAddress: data.shippingAddress,
           shippingCity: data.shippingCity,
@@ -137,8 +144,9 @@ export async function getOrder(id: string): Promise<Order | undefined> {
   // Blinkit behaviour: an unpaid order is INCOMPLETE and dies on its own.
   // CREATED orders older than 30 minutes flip to FAILED lazily on the next
   // read (tracking-page poll, admin queue, verify). Payment claims still
-  // work after expiry — claimOrderPaid allows FAILED -> PAID, so a slow
-  // customer who genuinely pays in the 31st minute still completes.
+  // work after expiry — claim transitions allow FAILED -> PAID /
+  // FAILED -> PENDING_CONFIRMATION, so a slow customer who genuinely pays
+  // in the 31st minute still completes.
   if (
     existing &&
     existing.status === "CREATED" &&
@@ -169,11 +177,10 @@ export async function getOrderByRazorpayId(
   return toOrder(order);
 }
 
-// Atomically claim an order as PAID. The Razorpay webhook and the browser
-// redirect race each other after every payment; this conditional update
-// guarantees exactly ONE of them wins the transition CREATED|FAILED -> PAID,
-// so notifications (Telegram/email/WhatsApp) fire exactly once. Returns
-// false when someone else already claimed it.
+// Atomically claim an order as PAID (Razorpay — money is verified by
+// signature). The Razorpay webhook and the browser redirect race each
+// other after every payment; this conditional update guarantees exactly
+// ONE of them wins the transition, so notifications fire exactly once.
 export async function claimOrderPaid(
   id: string,
   paymentFields: {
@@ -190,10 +197,63 @@ export async function claimOrderPaid(
   return result.count === 1;
 }
 
+// Atomically move a UPI order from CREATED to PENDING_CONFIRMATION
+// (customer submitted their UTR — the founder now verifies). Never
+// marks the order paid: UTR submission ≠ payment. Idempotent: if the
+// order is already PENDING_CONFIRMATION the UTR is refreshed and we
+// return "already" so the caller skips duplicate notifications.
+export async function claimOrderPaymentSubmitted(
+  id: string,
+  utr: string
+): Promise<{ claimed: boolean; already: boolean }> {
+  const db = await getDb();
+  const res = await db.order.updateMany({
+    where: { id, status: { in: ["CREATED", "FAILED"] } },
+    data: { status: "PENDING_CONFIRMATION", paymentMethod: "upi", utr },
+  });
+  if (res.count === 1) return { claimed: true, already: false };
+
+  // Already claimed? Refresh the UTR only (no state change, no re-notify).
+  const refresh = await db.order.updateMany({
+    where: { id, status: "PENDING_CONFIRMATION" },
+    data: { utr },
+  });
+  if (refresh.count === 1) return { claimed: false, already: true };
+
+  return { claimed: false, already: false }; // terminal state (paid etc.)
+}
+
+// Founder-driven status transition with server-side validation.
+// Returns the updated order, or { error } when the transition is
+// illegal (e.g. DELIVERED -> SHIPPED, or confirming an unpaid order).
+export async function setOrderStatus(
+  id: string,
+  to: OrderStatus,
+  extra?: Partial<Order>
+): Promise<{ ok: true; order: Order } | { ok: false; error: string; order?: Order }> {
+  const current = await getOrder(id);
+  if (!current) return { ok: false, error: "Order not found" };
+
+  if (current.status === to) {
+    return { ok: false, error: `Order is already ${to}`, order: current };
+  }
+  if (!canTransition(current.status, to)) {
+    return {
+      ok: false,
+      error: `Cannot move order from ${current.status} to ${to}`,
+      order: current,
+    };
+  }
+
+  const updated = await updateOrder(id, { status: to, ...extra });
+  if (!updated) return { ok: false, error: "Could not update order" };
+  return { ok: true, order: updated };
+}
+
 // Founder-facing order list for /admin/orders — newest first, optional
 // status filter. Used to verify manual-UPI payments before confirming.
 export async function listOrders(
-  status?: Order["status"],
+  status?: OrderStatus,
   limit = 50
 ): Promise<Order[]> {
   const db = await getDb();
@@ -204,6 +264,84 @@ export async function listOrders(
     include: { items: true },
   });
   return rows.map(toOrder);
+}
+
+// Duplicate-order guard: an unpaid UPI order for the same phone with
+// the same item total created in the last 10 minutes is returned as-is
+// instead of creating a twin (double-taps, retries, browser refreshes).
+export async function findRecentDuplicateOrder(opts: {
+  phone: string;
+  paymentMethod: PaymentMethod;
+  itemsTotal: number;
+  withinMs?: number;
+}): Promise<Order | undefined> {
+  const db = await getDb();
+  const since = new Date(Date.now() - (opts.withinMs ?? 10 * 60 * 1000));
+  const rows = await db.order.findMany({
+    where: {
+      customerPhone: opts.phone,
+      paymentMethod: opts.paymentMethod,
+      status: "CREATED",
+      itemsTotal: opts.itemsTotal,
+      createdAt: { gte: since },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 1,
+    include: { items: true },
+  });
+  return rows[0] ? toOrder(rows[0]) : undefined;
+}
+
+// Count recent orders for a phone (abuse guard on create-order).
+export async function countRecentOrdersForPhone(
+  phone: string,
+  withinMs: number
+): Promise<number> {
+  const db = await getDb();
+  const since = new Date(Date.now() - withinMs);
+  return db.order.count({
+    where: { customerPhone: phone, createdAt: { gte: since } },
+  });
+}
+
+// Today's stats for the admin dashboard (Asia/Kolkata day boundary).
+export async function todayStats(): Promise<{
+  orders: number;
+  sales: number; // verified money received today (paise)
+  pendingVerification: number;
+  toShip: number;
+}> {
+  const db = await getDb();
+  const now = new Date();
+  // IST is UTC+5:30 — compute today's 00:00 IST as a UTC instant.
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const istNow = new Date(now.getTime() + istOffsetMs);
+  const istMidnight = new Date(
+    Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate())
+  );
+  const since = new Date(istMidnight.getTime() - istOffsetMs);
+
+  const [ordersToday, paidAgg, pendingVerification, toShip] = await Promise.all([
+    db.order.count({ where: { createdAt: { gte: since } } }),
+    db.order.aggregate({
+      where: {
+        createdAt: { gte: since },
+        status: { in: ["PAID", "CONFIRMED", "PREPARING", "PACKED", "SHIPPED", "DELIVERED"] },
+      },
+      _sum: { amount: true },
+    }),
+    db.order.count({ where: { status: "PENDING_CONFIRMATION" } }),
+    db.order.count({
+      where: { status: { in: ["PAID", "CONFIRMED", "PREPARING", "PACKED"] } },
+    }),
+  ]);
+
+  return {
+    orders: ordersToday,
+    sales: paidAgg._sum.amount || 0,
+    pendingVerification,
+    toShip,
+  };
 }
 
 function toOrder(row: any): Order {
@@ -223,10 +361,10 @@ function toOrder(row: any): Order {
     itemsTotal: row.itemsTotal ?? 0,
     shipping: row.shipping ?? 0,
     codFee: row.codFee ?? 0,
-    paymentMethod: (row.paymentMethod as "online" | "cod" | "upi") || "online",
+    paymentMethod: (row.paymentMethod as PaymentMethod) || "online",
     utr: row.utr ?? undefined,
     currency: row.currency || "INR",
-    status: (row.status as Order["status"]) || "CREATED",
+    status: (row.status as OrderStatus) || "CREATED",
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : row.createdAt,
     items: (row.items || []).map((i: any) => ({
       id: i.id,
@@ -237,4 +375,4 @@ function toOrder(row: any): Order {
   };
 }
 
-export { staticProducts as products };
+export { staticProducts as products, isPaidStatus };

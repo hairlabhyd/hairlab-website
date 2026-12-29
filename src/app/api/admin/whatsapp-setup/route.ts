@@ -29,7 +29,7 @@ function isAuthorized(req: NextRequest): boolean {
   return provided.length > 0 && provided === expected;
 }
 
-// The five utility templates lib/whatsapp.ts sends. Names, category and
+// The five utility templates lib/notify.ts sends. Names, category and
 // parameter order MUST stay in sync with notifyCustomerWhatsApp().
 const TEMPLATES: { name: string; bodyText: string }[] = [
   {

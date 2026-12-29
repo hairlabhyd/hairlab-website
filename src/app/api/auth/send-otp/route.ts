@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createOtp } from "@/lib/otp";
+import { rateLimited, clientIp } from "@/lib/rate-limit";
 import { z } from "zod";
 
 const SendOtpSchema = z.object({
-  email: z.string().email(),
-  name: z.string().optional(),
+  email: z.string().trim().email().max(120),
+  name: z.string().max(80).optional(),
 });
 
 async function sendOtpEmail(email: string, name: string, code: string) {
@@ -29,14 +30,14 @@ async function sendOtpEmail(email: string, name: string, code: string) {
     <p style="color: #B8860B; letter-spacing: 0.3em; font-size: 11px; text-transform: uppercase; margin-top: 5px;">Ancient Luxury, Handcrafted</p>
   </div>
 
-  <h2 style="color: #2C2416; font-size: 22px; margin-bottom: 20px;">Verify your email 🍃</h2>
+  <h2 style="color: #2C2416; font-size: 22px; margin-bottom: 20px;">Your sign-in code</h2>
 
   <p style="color: #2C2416; line-height: 1.6;">
     Hi ${name},
   </p>
 
   <p style="color: #2C2416; line-height: 1.6;">
-    Use this code to verify your email and complete your order:
+    Use this code to sign in to your HAIR LAB. account:
   </p>
 
   <div style="text-align: center; margin: 30px 0;">
@@ -48,8 +49,6 @@ async function sendOtpEmail(email: string, name: string, code: string) {
   <p style="color: #2C2416; font-size: 13px; line-height: 1.6;">
     This code expires in <strong>10 minutes</strong>. If you didn't request this, you can ignore this email.
   </p>
-
-  <hr style="border: none; border-top: 1px solid #2C2416/10; margin: 30px 0;">
 
   <p style="color: #57606a; font-size: 11px; line-height: 1.6;">
     Made with intention,<br>
@@ -63,7 +62,7 @@ async function sendOtpEmail(email: string, name: string, code: string) {
     const text = `
 Hi ${name},
 
-Your HAIR LAB. verification code is: ${code}
+Your HAIR LAB. sign-in code is: ${code}
 
 This code expires in 10 minutes.
 
@@ -76,7 +75,7 @@ Sruwa Kesiraju · HAIR LAB.
     await transporter.sendMail({
       from: `"HAIR LAB." <${emailUser}>`,
       to: email,
-      subject: `HAIR LAB. — Your verification code: ${code}`,
+      subject: `HAIR LAB. — Your sign-in code: ${code}`,
       text,
       html,
     });
@@ -100,38 +99,53 @@ export async function POST(req: NextRequest) {
     }
 
     const { email, name } = parsed.data;
+    const normalized = email.toLowerCase().trim();
 
-    // Create OTP (throws if user is in cooldown period)
-    let code: string;
-    try {
-      const result = await createOtp(email);
-      code = result.code;
-    } catch (e: any) {
+    // Per-device and per-email rate limits (OTP mail is not free).
+    if (rateLimited(`otp:${clientIp(req)}`, 5, 15 * 60 * 1000)) {
       return NextResponse.json(
-        { error: e.message },
+        { error: "Too many codes requested. Please wait a few minutes." },
+        { status: 429 }
+      );
+    }
+    if (rateLimited(`otp-e:${normalized}`, 3, 15 * 60 * 1000)) {
+      return NextResponse.json(
+        { error: "Too many codes for this email. Please wait a few minutes." },
         { status: 429 }
       );
     }
 
-    // Send email (Gmail only — no SMS)
-    const emailResult = await sendOtpEmail(email, name || "Customer", code);
+    // Create OTP (throws if user is in the failed-attempt cooldown)
+    let code: string;
+    try {
+      const result = await createOtp(normalized);
+      code = result.code;
+    } catch (e: any) {
+      return NextResponse.json({ error: e.message }, { status: 429 });
+    }
+
+    const emailResult = await sendOtpEmail(
+      normalized,
+      name || "there",
+      code
+    );
 
     if (!emailResult.sent) {
       return NextResponse.json(
-        { error: "Could not send OTP. Please check your email and try again." },
+        { error: "Could not send the code. Please try again in a minute." },
         { status: 500 }
       );
     }
 
     return NextResponse.json({
       success: true,
-      message: "OTP sent to your email",
+      message: "Sign-in code sent to your email",
       expiresIn: "10 minutes",
     });
   } catch (e: any) {
     console.error("❌ /api/auth/send-otp error:", e);
     return NextResponse.json(
-      { error: "Could not send OTP. Please try again." },
+      { error: "Could not send the code. Please try again." },
       { status: 500 }
     );
   }

@@ -3,6 +3,7 @@ import { Playfair_Display, Inter } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "sonner";
 import { IntroAnimation } from "@/components/intro-animation";
+import { CartDrawer } from "@/components/cart-drawer";
 
 const playfair = Playfair_Display({
   variable: "--font-playfair",
@@ -194,6 +195,7 @@ export default function RootLayout({
         className={`${playfair.variable} ${inter.variable} antialiased bg-[#F4ECD8] text-[#2C2416]`}
       >
         <IntroAnimation />
+        <CartDrawer />
         {children}
         <Toaster
           position="top-center"

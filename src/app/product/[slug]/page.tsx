@@ -43,17 +43,18 @@ function productDescription(
 }
 
 export async function generateStaticParams() {
-  return products.map((p) => ({ slug: p.slug }));
-  // Unlaunched products: add them to src/lib/products.ts only when they
-  // launch — they get a page, sitemap entry, metadata and JSON-LD
-  // automatically, and removing the entry removes all of it just as fast.
+  return products.filter((p) => !p.hidden).map((p) => ({ slug: p.slug }));
+  // Unlaunched products: add them to src/lib/products.ts with
+  // hidden: true — they stay out of the shop, sitemap and search
+  // until you flip hidden off. Removing the entry removes all of it
+  // just as fast.
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const product = products.find((p) => p.slug === slug);
 
-  if (!product) {
+  if (!product || product.hidden) {
     return { title: "Product not found" };
   }
 
@@ -99,7 +100,7 @@ export default async function ProductPage({ params }: Props) {
   const { slug } = await params;
   const product = products.find((p) => p.slug === slug);
 
-  if (!product) {
+  if (!product || product.hidden) {
     notFound();
   }
 
@@ -129,7 +130,10 @@ export default async function ProductPage({ params }: Props) {
       url: `https://www.hairlab.one/product/${product.slug}`,
       priceCurrency: "INR",
       price: (product.price / 100).toFixed(2),
-      availability: "https://schema.org/InStock",
+      availability:
+        product.stock === 0
+          ? "https://schema.org/OutOfStock"
+          : "https://schema.org/InStock",
       itemCondition: "https://schema.org/NewCondition",
       seller: {
         "@id": "https://www.hairlab.one/#organization",

@@ -2,12 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { products } from "@/lib/products";
 import { z } from "zod";
 
-const ADMIN_PASSCODE = process.env.ADMIN_PASSCODE || "hairlab2026";
-
-// GET returns all products (read-only from products.ts file)
-export async function GET() {
+// GET returns the live catalog for the storefront. Hidden products
+// (unlaunched / retired) are stripped for the public; the admin
+// product editor passes ?all=1 to see everything.
+export async function GET(req: NextRequest) {
   try {
-    return NextResponse.json({ products });
+    const showAll =
+      req.nextUrl.searchParams.get("all") === "1" &&
+      req.headers.get("x-admin-passcode") ===
+        (process.env.ADMIN_PASSCODE || "hairlab2026");
+
+    const visible = showAll ? products : products.filter((p) => !p.hidden);
+    return NextResponse.json({ products: visible });
   } catch (e) {
     console.error("❌ GET /api/products error:", e);
     return NextResponse.json(
@@ -16,6 +22,3 @@ export async function GET() {
     );
   }
 }
-
-// Note: To add/edit/delete products, edit /src/lib/products.ts directly
-// and redeploy. The admin panel is for viewing only on this version.

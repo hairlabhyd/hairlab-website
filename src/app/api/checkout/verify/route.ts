@@ -1,18 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
-import { updateOrder, getOrder, claimOrderPaid } from "@/lib/orders";
-import { sendOrderNotifications } from "@/lib/notifications";
-import { notifyCustomerWhatsApp } from "@/lib/whatsapp";
+import {
+  updateOrder,
+  getOrder,
+  claimOrderPaid,
+  claimOrderPaymentSubmitted,
+} from "@/lib/orders";
+import { notifyFounder, notifyCustomer } from "@/lib/notify";
 import { z } from "zod";
 
+// ─────────────────────────────────────────────────────────────────
+// PAYMENT CLAIMS & VERIFICATION
+//
+// UPI (manual): the customer's "I've Paid" + UTR reference moves the
+// order to PENDING_CONFIRMATION — NEVER to PAID. The founder verifies
+// the credit in their UPI app and confirms in /admin/orders. Only
+// then does the customer hear "payment received".
+//
+// Razorpay: the HMAC signature IS the verification (money captured),
+// so those orders legitimately go straight to PAID.
+// ─────────────────────────────────────────────────────────────────
+
 const VerifySchema = z.object({
-  orderId: z.string(),
+  orderId: z.string().min(1),
   razorpayOrderId: z.string().nullable(),
   razorpayPaymentId: z.string().nullable(),
   razorpaySignature: z.string().nullable(),
-  paymentMethod: z.enum(["online", "cod", "upi"]).default("online"),
-  // UTR (transaction reference) for manual UPI payments — entered by customer
-  // after paying in their UPI app. Used by founder to verify payment before shipping.
-  utr: z.string().optional(),
+  paymentMethod: z.enum(["online", "cod", "upi"]).default("upi"),
+  // UTR / UPI transaction reference — required for manual UPI claims.
+  utr: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9]{6,30}$/, {
+      message:
+        "Enter the UPI reference number (UTR) from your payment app — 6 to 30 letters/digits.",
+    })
+    .optional(),
 });
 
 // GET handler — for Razorpay redirect callback
@@ -26,7 +48,6 @@ export async function GET(req: NextRequest) {
     const razorpay_signature = url.searchParams.get("razorpay_signature");
     const order_id = url.searchParams.get("order_id");
 
-    // If no payment params — redirect to home
     if (!razorpay_payment_id || !razorpay_order_id) {
       return NextResponse.redirect("https://www.hairlab.one");
     }
@@ -39,20 +60,16 @@ export async function GET(req: NextRequest) {
       .digest("hex");
 
     if (expectedSignature !== razorpay_signature) {
-      // Payment failed verification
       return NextResponse.redirect("https://www.hairlab.one?payment=failed");
     }
 
-    // Resolve the internal order. The callback_url carries our order_id;
-    // fall back to looking it up by the Razorpay order id.
     let internalOrderId = order_id;
 
     if (internalOrderId) {
       const internalOrder = await getOrder(internalOrderId);
       if (internalOrder) {
         // Atomic claim: the Razorpay webhook races this redirect —
-        // whoever claims first confirms, the loser no-ops. Guarantees
-        // exactly one set of notifications (Telegram/email/WhatsApp).
+        // whoever claims first confirms, the loser no-ops.
         const claimed = await claimOrderPaid(internalOrderId, {
           razorpayOrderId: razorpay_order_id,
           razorpayPaymentId: razorpay_payment_id,
@@ -61,14 +78,12 @@ export async function GET(req: NextRequest) {
 
         if (claimed) {
           const updated = await getOrder(internalOrderId);
-          await sendOrderNotifications(updated || internalOrder);
-          // Real-time customer WhatsApp: payment verified, order confirmed
-          await notifyCustomerWhatsApp(updated || internalOrder, "confirmed");
+          const final = updated || internalOrder;
+          await notifyCustomer(final, "payment_received");
         }
       }
     }
 
-    // Redirect to order confirmation page
     return NextResponse.redirect(
       `https://www.hairlab.one/order-confirmation?id=${internalOrderId || ""}`
     );
@@ -83,104 +98,115 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const parsed = VerifySchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Invalid verification payload" },
-        { status: 400 }
-      );
+      const msg = parsed.error.issues[0]?.message || "Invalid verification payload";
+      return NextResponse.json({ error: msg }, { status: 400 });
     }
 
     const data = parsed.data;
-
-    // Look up our internal order
     const internalOrder = await getOrder(data.orderId);
     if (!internalOrder) {
-      return NextResponse.json(
-        { error: "Order not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    // COD orders — mark as "PENDING_PAYMENT" (paid on delivery)
+    // ── Manual UPI: UTR claim → PENDING_CONFIRMATION (NOT paid!) ──
+    // The founder verifies the credit in their UPI app and confirms
+    // in /admin/orders. Only that confirmation marks the order PAID.
+    if (data.paymentMethod === "upi") {
+      if (!data.utr) {
+        return NextResponse.json(
+          {
+            error:
+              "Please enter your UPI reference number (UTR) so we can verify your payment.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const result = await claimOrderPaymentSubmitted(
+        data.orderId,
+        data.utr.toUpperCase()
+      );
+
+      if (result.already) {
+        // Duplicate tap — refresh the UTR, no duplicate notifications.
+        return NextResponse.json({
+          success: true,
+          orderId: data.orderId,
+          status: "PENDING_CONFIRMATION",
+          upi: true,
+          duplicate: true,
+          message: "We already have your reference — verification in progress.",
+        });
+      }
+
+      if (!result.claimed) {
+        // Terminal state (already verified / rejected / delivered).
+        return NextResponse.json({
+          success: true,
+          orderId: data.orderId,
+          status: internalOrder.status,
+          upi: true,
+          idempotent: true,
+        });
+      }
+
+      const updated = await getOrder(data.orderId);
+      const final = updated || internalOrder;
+
+      // Founder: "verify this UTR" ping. Customer: order received,
+      // we're verifying (email + WhatsApp received template).
+      await Promise.all([
+        notifyFounder(final, "utr_submitted"),
+        notifyCustomer(final, "payment_verifying"),
+      ]);
+
+      return NextResponse.json({
+        success: true,
+        orderId: data.orderId,
+        status: "PENDING_CONFIRMATION",
+        upi: true,
+        utr: data.utr,
+        message:
+          "Payment reference received. We're verifying it — usually done within a few hours.",
+      });
+    }
+
+    // ── COD (legacy path — create-order now confirms COD inline,
+    //    but older clients / retries may still land here) ──
     if (data.paymentMethod === "cod" || data.razorpayOrderId?.startsWith("cod_")) {
+      if (internalOrder.status === "CONFIRMED" || internalOrder.paymentMethod === "cod") {
+        return NextResponse.json({
+          success: true,
+          orderId: data.orderId,
+          status: internalOrder.status === "CONFIRMED" ? "CONFIRMED" : "PAID",
+          cod: true,
+          idempotent: true,
+          message: "Order confirmed. Pay on delivery.",
+        });
+      }
       const updated = await updateOrder(data.orderId, {
         razorpayOrderId: data.razorpayOrderId,
         razorpayPaymentId: null,
         razorpaySignature: null,
-        status: "PAID",
+        status: "CONFIRMED",
         paymentMethod: "cod",
       });
-
-      // Send notifications (email + WhatsApp + Telegram — whichever are configured)
-      const notifResults = await sendOrderNotifications(updated || internalOrder);
-      console.log("📱 COD order notifications:", notifResults);
-      // Real-time customer WhatsApp: order confirmed, pay on delivery
-      await notifyCustomerWhatsApp(updated || internalOrder, "confirmed_cod");
-
+      if (updated) {
+        await Promise.all([
+          notifyFounder(updated, "new_order"),
+          notifyCustomer(updated, "order_confirmed_cod"),
+        ]);
+      }
       return NextResponse.json({
         success: true,
         orderId: data.orderId,
         status: "CONFIRMED",
         cod: true,
         message: "Order confirmed. Pay on delivery.",
-        notifications: notifResults,
       });
     }
 
-    // Manual UPI orders — Blinkit/PhonePe flow. The customer taps
-    // "I've Paid" after paying in their UPI app, and the order flips to
-    // PAID ("completed") instantly — no founder gate in the customer's
-    // path. The founder's veto lives in /admin/orders ("Not paid" ->
-    // FAILED + payment-issue WhatsApp), and the Telegram ping shows every
-    // claim with amount + name for a 5-second bank-app cross-check.
-    if (data.paymentMethod === "upi") {
-      const updated = await updateOrder(data.orderId, {
-        razorpayOrderId: null,
-        razorpayPaymentId: null,
-        razorpaySignature: null,
-        status: "PAID",
-        paymentMethod: "upi",
-        utr: data.utr || undefined,
-      });
-
-      const notifResults = await sendOrderNotifications(updated || internalOrder);
-      console.log("📱 UPI order notifications:", notifResults);
-      // Real-time customer WhatsApp: payment received, order completed
-      await notifyCustomerWhatsApp(updated || internalOrder, "confirmed");
-
-      return NextResponse.json({
-        success: true,
-        orderId: data.orderId,
-        status: "PAID",
-        upi: true,
-        utr: data.utr || null,
-        message: "Payment received. Order completed.",
-        notifications: notifResults,
-      });
-    }
-
-    // Demo mode (no real Razorpay keys)
-    if (data.razorpayOrderId?.startsWith("demo_")) {
-      const updated = await updateOrder(data.orderId, {
-        razorpayOrderId: data.razorpayOrderId,
-        razorpayPaymentId: data.razorpayPaymentId,
-        razorpaySignature: data.razorpaySignature,
-        status: "PAID",
-        paymentMethod: "online",
-      });
-
-      const notifResults = await sendOrderNotifications(updated || internalOrder);
-      console.log("📱 Demo order notifications:", notifResults);
-
-      return NextResponse.json({
-        success: true,
-        orderId: data.orderId,
-        status: "PAID",
-        demo: true,
-        notifications: notifResults,
-      });
-    }
-
-    // Real mode: verify signature
+    // ── Razorpay (real money): signature IS the verification ──
     if (!data.razorpayOrderId || !data.razorpayPaymentId || !data.razorpaySignature) {
       return NextResponse.json(
         { error: "Missing Razorpay payment fields" },
@@ -194,7 +220,10 @@ export async function POST(req: NextRequest) {
     if (
       internalOrder.status === "PAID" ||
       internalOrder.status === "CONFIRMED" ||
-      internalOrder.status === "SHIPPED"
+      internalOrder.status === "PREPARING" ||
+      internalOrder.status === "PACKED" ||
+      internalOrder.status === "SHIPPED" ||
+      internalOrder.status === "DELIVERED"
     ) {
       return NextResponse.json({
         success: true,
@@ -220,7 +249,7 @@ export async function POST(req: NextRequest) {
 
     // Atomic claim — the Razorpay webhook races this redirect. Whoever
     // claims first confirms; the loser returns idempotent, so exactly
-    // one "confirmed" WhatsApp + one notification set ever fires.
+    // one notification set ever fires.
     const claimed = await claimOrderPaid(data.orderId, {
       razorpayOrderId: data.razorpayOrderId,
       razorpayPaymentId: data.razorpayPaymentId,
@@ -237,18 +266,12 @@ export async function POST(req: NextRequest) {
     }
 
     const updated = await getOrder(data.orderId);
-
-    // Send notifications (email + WhatsApp + Telegram — whichever are configured)
-    const notifResults = await sendOrderNotifications(updated || internalOrder);
-    console.log("📱 Paid order notifications:", notifResults);
-    // Real-time customer WhatsApp: payment verified, order confirmed
-    await notifyCustomerWhatsApp(updated || internalOrder, "confirmed");
+    await notifyCustomer(updated || internalOrder, "payment_received");
 
     return NextResponse.json({
       success: true,
       orderId: data.orderId,
       status: "PAID",
-      notifications: notifResults,
     });
   } catch (e: any) {
     console.error("❌ /api/checkout/verify error:", e);

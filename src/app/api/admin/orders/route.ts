@@ -1,12 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { listOrders, updateOrder, getOrder, type Order } from "@/lib/orders";
-import { notifyCustomerWhatsApp } from "@/lib/whatsapp";
+import {
+  listOrders,
+  setOrderStatus,
+  getOrder,
+  todayStats,
+  type Order,
+} from "@/lib/orders";
+import { notifyFounder, notifyCustomer, listNotificationLogs } from "@/lib/notify";
+import type { OrderStatus } from "@/lib/order-state";
 
-// Founder-only endpoints for the Blinkit-style flow: manual-UPI orders sit
-// in PENDING_CONFIRMATION until the founder verifies the payment in their
-// UPI app and confirms it here. Passcode-gated (same passcode as the
-// existing admin modal).
+// ─────────────────────────────────────────────────────────────────
+// FOUNDER DASHBOARD API — passcode-gated (same passcode as the
+// existing admin modal). Actions are guarded by the order state
+// machine: statuses can never skip or go backwards.
+// ─────────────────────────────────────────────────────────────────
+
 function isAuthorized(req: NextRequest): boolean {
   const provided = req.headers.get("x-admin-passcode") || "";
   const expected =
@@ -16,48 +25,76 @@ function isAuthorized(req: NextRequest): boolean {
   return provided.length > 0 && provided === expected;
 }
 
-const ActionSchema = z.object({
-  orderId: z.string().min(1),
-  action: z.enum(["confirm", "reject", "ship"]),
-});
-
-// Small Telegram ping so the founder has a record of the verification.
-async function pingTelegram(text: string): Promise<void> {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
-  if (!botToken || !chatId) return;
-  try {
-    await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML" }),
-    });
-  } catch {
-    // Telegram is best-effort; never block the admin action on it.
-  }
-}
-
+// GET ?view=attention | all | <STATUS> — attention is the default
+// dashboard: everything that needs the founder's hands right now.
 export async function GET(req: NextRequest) {
   if (!isAuthorized(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const statusParam = req.nextUrl.searchParams.get("status") || "";
-  const valid: Order["status"][] = [
-    "CREATED",
-    "PAID",
-    "FAILED",
-    "PENDING_CONFIRMATION",
-    "CONFIRMED",
-    "SHIPPED",
-  ];
-  const status = valid.includes(statusParam as Order["status"])
-    ? (statusParam as Order["status"])
-    : undefined;
+  const view = req.nextUrl.searchParams.get("view") || "attention";
+  const withLogs = req.nextUrl.searchParams.get("logs") === "1";
 
-  const orders = await listOrders(status, 50);
-  return NextResponse.json({ orders });
+  let orders: Order[] = [];
+  if (view === "attention") {
+    // Needs-attention set: payments to verify, payment issues to
+    // chase, paid orders to prep/pack/ship, fresh unpaid orders (the
+    // customer may be paying right now).
+    const [pending, issues, paid, confirmed, preparing, packed, recentAll] =
+      await Promise.all([
+        listOrders("PENDING_CONFIRMATION", 50),
+        listOrders("PAYMENT_ISSUE", 50),
+        listOrders("PAID", 50),
+        listOrders("CONFIRMED", 50),
+        listOrders("PREPARING", 50),
+        listOrders("PACKED", 50),
+        listOrders(undefined, 50),
+      ]);
+    const recent = recentAll.filter(
+      (o) =>
+        o.status === "CREATED" &&
+        Date.now() - new Date(o.createdAt).getTime() < 40 * 60 * 1000
+    );
+    const seen = new Set<string>();
+    orders = [
+      ...pending,
+      ...issues,
+      ...paid,
+      ...confirmed,
+      ...preparing,
+      ...packed,
+      ...recent,
+    ]
+      .filter((o) => (seen.has(o.id) ? false : (seen.add(o.id), true)))
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+  } else if (view === "all") {
+    orders = await listOrders(undefined, 100);
+  } else if ((["CREATED", "PENDING_CONFIRMATION", "PAID", "CONFIRMED", "PREPARING", "PACKED", "SHIPPED", "DELIVERED", "PAYMENT_ISSUE", "FAILED"] as OrderStatus[]).includes(view as OrderStatus)) {
+    orders = await listOrders(view as OrderStatus, 100);
+  } else {
+    return NextResponse.json({ error: "Unknown view" }, { status: 400 });
+  }
+
+  const stats = await todayStats();
+  const logs = withLogs ? await listNotificationLogs(30) : undefined;
+
+  return NextResponse.json({ orders, stats, ...(logs ? { logs } : {}) });
 }
+
+const ActionSchema = z.object({
+  orderId: z.string().min(1),
+  action: z.enum([
+    "confirm", // UTR verified → PAID ("payment received")
+    "reject", // payment not found → PAYMENT_ISSUE
+    "prepare", // → PREPARING
+    "pack", // → PACKED
+    "ship", // → SHIPPED
+    "deliver", // → DELIVERED
+  ]),
+});
 
 export async function POST(req: NextRequest) {
   if (!isAuthorized(req)) {
@@ -80,38 +117,68 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  if (action === "confirm") {
-    await updateOrder(orderId, { status: "CONFIRMED" });
-    await pingTelegram(
-      `✅ PAYMENT VERIFIED — order <b>${orderId}</b>\n${order.customerName} · ₹${(order.amount / 100).toFixed(0)}\nStatus: CONFIRMED — safe to blend + ship.`
+  // Map the button to a state-machine transition.
+  const targets: Record<typeof action, OrderStatus> = {
+    confirm: "PAID",
+    reject: "PAYMENT_ISSUE",
+    prepare: "PREPARING",
+    pack: "PACKED",
+    ship: "SHIPPED",
+    deliver: "DELIVERED",
+  };
+  const to = targets[action];
+
+  const result = await setOrderStatus(orderId, to);
+  if (!result.ok) {
+    return NextResponse.json(
+      { error: result.error, status: order.status },
+      { status: 409 }
     );
-    // Real-time customer WhatsApp: payment verified, order confirmed
-    await notifyCustomerWhatsApp(order, "confirmed");
-    return NextResponse.json({ ok: true, status: "CONFIRMED" });
+  }
+  const updated = result.order;
+
+  // Notifications per action — exactly one set per transition, and
+  // only for transitions that genuinely happened.
+  try {
+    if (action === "confirm") {
+      // Payment verified: customer finally hears "payment received"
+      // (email + WhatsApp confirmed template) + founder record ping.
+      await Promise.all([
+        notifyCustomer(updated, "payment_received"),
+        notifyFounder(updated, "payment_verified"),
+      ]);
+    } else if (action === "reject") {
+      await Promise.all([
+        notifyCustomer(updated, "payment_issue"),
+        notifyFounder(updated, "payment_rejected"),
+      ]);
+    } else if (action === "prepare") {
+      await Promise.all([
+        notifyCustomer(updated, "preparing"),
+        notifyFounder(updated, "status_update"),
+      ]);
+    } else if (action === "pack") {
+      await Promise.all([
+        notifyCustomer(updated, "packed"),
+        notifyFounder(updated, "status_update"),
+      ]);
+    } else if (action === "ship") {
+      await Promise.all([
+        notifyCustomer(updated, "shipped"),
+        notifyFounder(updated, "status_update"),
+      ]);
+    } else if (action === "deliver") {
+      await Promise.all([
+        notifyCustomer(updated, "delivered"),
+        notifyFounder(updated, "status_update"),
+      ]);
+    }
+  } catch (e) {
+    // Notification failures must not fail the status change.
+    console.warn("⚠️ Notification after admin action failed:", (e as Error).message);
   }
 
-  // ship — blend done, handed to courier. Customer's tracking page flips
-  // to "Shipped" live (it polls every 10s) + WhatsApp update.
-  if (action === "ship") {
-    await updateOrder(orderId, { status: "SHIPPED" });
-    await pingTelegram(
-      `🚚 SHIPPED — order <b>${orderId}</b>\n${order.customerName} · ₹${(order.amount / 100).toFixed(0)}\nStatus: SHIPPED — customer's tracking page updated.`
-    );
-    // Real-time customer WhatsApp: shipped, arriving 5-10 days
-    await notifyCustomerWhatsApp(order, "shipped");
-    return NextResponse.json({ ok: true, status: "SHIPPED" });
-  }
-
-  // reject — payment never landed. Order marked FAILED so it clearly
-  // drops out of the queue; customer gets a WhatsApp telling them to
-  // reach out if they actually paid (no silent dead end).
-  await updateOrder(orderId, { status: "FAILED" });
-  await pingTelegram(
-    `❌ PAYMENT NOT FOUND — order <b>${orderId}</b>\n${order.customerName} · ₹${(order.amount / 100).toFixed(0)}\nStatus: FAILED. Customer phone: ${order.customerPhone}`
-  );
-  // Real-time customer WhatsApp: payment couldn't be verified
-  await notifyCustomerWhatsApp(order, "payment_issue");
-  return NextResponse.json({ ok: true, status: "FAILED" });
+  return NextResponse.json({ ok: true, status: updated.status });
 }
 
 export const runtime = "nodejs";

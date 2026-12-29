@@ -1,5 +1,14 @@
 // Products stored as a simple JSON file - no database setup needed
 // Edit this file directly to add/remove products
+//
+// Optional fields (all default to off — the storefront shows exactly
+// what the founder sets, nothing invented):
+//   hidden  — true keeps the product out of the shop, search, sitemap
+//             and product page (unlaunched / retired products)
+//   isNew   — true shows a "New Arrival" badge (only when genuine)
+//   stock   — units in hand. null/undefined = not tracked (always
+//             buyable). 0 = "Sold out" (add-to-cart disabled)
+//   tagline — small badge on the card ("Bestseller", "Traditional"…)
 
 export interface Product {
   id: string;
@@ -15,6 +24,9 @@ export interface Product {
   accentFrom: string;
   accentTo: string;
   ingredients: string[]; // plain array now
+  hidden?: boolean;
+  isNew?: boolean;
+  stock?: number | null;
 }
 
 export const products: Product[] = [

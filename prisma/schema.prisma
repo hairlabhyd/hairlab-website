@@ -103,3 +103,45 @@ model Review {
   verified    Boolean  @default(false)
   createdAt   DateTime @default(now())
 }
+
+// Customer accounts (email-keyed, created on first email-OTP login or
+// first guest order). Profile fields are the last details used at
+// checkout, so returning customers get prefilled forms.
+model Customer {
+  id        String     @id
+  email     String     @unique
+  name      String     @default("")
+  phone     String     @default("")
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  addresses Address[]
+}
+
+// Saved shipping addresses for the account page / checkout prefill.
+model Address {
+  id           String   @id
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label        String   @default("Home")
+  customerName String
+  phone        String
+  address      String
+  city         String
+  pincode      String
+  state        String
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+// Every notification send attempt (email/WhatsApp/Telegram) — the
+// founder sees these in /admin, including failures.
+model NotificationLog {
+  id        String   @id
+  orderId   String?
+  channel   String // email-founder | email-customer | telegram | whatsapp
+  event     String
+  recipient String
+  sent      Boolean  @default(false)
+  error     String?
+  createdAt DateTime @default(now())
+}

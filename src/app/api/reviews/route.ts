@@ -85,8 +85,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verified-buyer check: phone matches a paid/confirmed/shipped order
-    // that contains this product.
+    // Verified-buyer check: phone matches a genuinely-paid order
+    // (verified payment or later fulfilment stage — NOT a mere
+    // payment claim) that contains this product.
     let verified = false;
     const normalized = phone ? normalizePhone(phone) : null;
     if (normalized) {
@@ -95,7 +96,16 @@ export async function POST(req: NextRequest) {
         const matchingOrders = await db.order.findMany({
           where: {
             customerPhone: { contains: normalized.slice(2) },
-            status: { in: ["PAID", "CONFIRMED", "SHIPPED"] },
+            status: {
+              in: [
+                "PAID",
+                "CONFIRMED",
+                "PREPARING",
+                "PACKED",
+                "SHIPPED",
+                "DELIVERED",
+              ],
+            },
           },
           include: { items: true },
         });

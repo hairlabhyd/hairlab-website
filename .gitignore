@@ -59,3 +59,4 @@ server.log
 # database (will be seeded on deploy)
 /db/*.db
 /db/*.db-journal
+tool-results/

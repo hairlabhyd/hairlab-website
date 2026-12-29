@@ -30,6 +30,9 @@ interface Product {
   accentFrom: string;
   accentTo: string;
   ingredients: string[];
+  hidden?: boolean;
+  isNew?: boolean;
+  stock?: number | null;
 }
 
 const PRESET_COLORS = [
@@ -68,6 +71,9 @@ export function AdminModal() {
     accentFrom: "#B8553C",
     accentTo: "#8C3A24",
     ingredients: "",
+    hidden: false,
+    isNew: false,
+    stock: "" as string, // "" = not tracked
   };
   const [form, setForm] = useState(emptyForm);
 
@@ -102,7 +108,10 @@ export function AdminModal() {
   async function fetchProducts() {
     setLoading(true);
     try {
-      const res = await fetch("/api/products");
+      // ?all=1 + passcode → hidden products are editable too.
+      const res = await fetch("/api/products?all=1", {
+        headers: { "x-admin-passcode": passcode },
+      });
       if (res.ok) {
         const data = await res.json();
         setProducts(data.products);
@@ -144,6 +153,9 @@ export function AdminModal() {
       accentFrom: p.accentFrom,
       accentTo: p.accentTo,
       ingredients: p.ingredients.join(", "),
+      hidden: Boolean(p.hidden),
+      isNew: Boolean(p.isNew),
+      stock: p.stock === null || p.stock === undefined ? "" : String(p.stock),
     });
     setShowForm(true);
   }
@@ -190,6 +202,9 @@ export function AdminModal() {
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean),
+      hidden: form.hidden || undefined,
+      isNew: form.isNew || undefined,
+      stock: form.stock === "" ? null : Math.max(0, Math.floor(Number(form.stock) || 0)),
     };
 
     try {
@@ -486,14 +501,60 @@ export function AdminModal() {
 
               <div>
                 <Label className="text-[11px] tracking-[0.2em] uppercase text-[#2C2416]/70">
-                  Tagline (optional — use "Coming Soon" for upcoming products)
+                  Tagline / badge (optional — e.g. Bestseller, Hand-carved)
                 </Label>
                 <Input
                   value={form.tagline}
                   onChange={(e) => setForm({ ...form, tagline: e.target.value })}
                   className="bg-[#FBF6E9] border-[#2C2416]/15 mt-1"
-                  placeholder="e.g., Bestseller / Coming Soon / Hand-carved"
+                  placeholder="e.g., Bestseller / Hand-carved"
                 />
+              </div>
+
+              {/* Visibility + badges + stock */}
+              <div className="bg-[#FBF6E9] border border-[#2C2416]/10 rounded-sm p-3.5 space-y-3">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.hidden}
+                    onChange={(e) => setForm({ ...form, hidden: e.target.checked })}
+                    className="mt-0.5 accent-[#1A3D2A]"
+                  />
+                  <span className="text-xs text-[#2C2416]">
+                    <strong>Hidden</strong> — keep this product off the shop,
+                    product page, sitemap and search (for unlaunched or retired
+                    products). You can flip it live anytime.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.isNew}
+                    onChange={(e) => setForm({ ...form, isNew: e.target.checked })}
+                    className="mt-0.5 accent-[#1A3D2A]"
+                  />
+                  <span className="text-xs text-[#2C2416]">
+                    <strong>New Arrival</strong> badge — only tick this when the
+                    product is genuinely new.
+                  </span>
+                </label>
+                <div>
+                  <Label className="text-[11px] tracking-[0.2em] uppercase text-[#2C2416]/70">
+                    Stock (optional)
+                  </Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={form.stock}
+                    onChange={(e) => setForm({ ...form, stock: e.target.value })}
+                    className="bg-white border-[#2C2416]/15 mt-1"
+                    placeholder="Leave empty = not tracked"
+                  />
+                  <p className="text-[10px] text-[#2C2416]/50 mt-1">
+                    0 = shows “Sold out”. Empty = always buyable (hand-blended,
+                    not tracked).
+                  </p>
+                </div>
               </div>
 
               <div>

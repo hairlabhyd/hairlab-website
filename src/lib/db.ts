@@ -100,6 +100,39 @@ async function ensureSchema(client: PrismaClient) {
       "verified" BOOLEAN NOT NULL DEFAULT 0,
       "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     )`
+    await client.$executeRaw`CREATE TABLE IF NOT EXISTS "Customer" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "email" TEXT NOT NULL,
+      "name" TEXT NOT NULL DEFAULT '',
+      "phone" TEXT NOT NULL DEFAULT '',
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`
+    await client.$executeRaw`CREATE UNIQUE INDEX IF NOT EXISTS "Customer_email_key" ON "Customer"("email")`
+    await client.$executeRaw`CREATE TABLE IF NOT EXISTS "Address" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "customerId" TEXT NOT NULL,
+      "label" TEXT NOT NULL DEFAULT 'Home',
+      "customerName" TEXT NOT NULL,
+      "phone" TEXT NOT NULL,
+      "address" TEXT NOT NULL,
+      "city" TEXT NOT NULL,
+      "pincode" TEXT NOT NULL,
+      "state" TEXT NOT NULL,
+      "isDefault" BOOLEAN NOT NULL DEFAULT 0,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE CASCADE
+    )`
+    await client.$executeRaw`CREATE TABLE IF NOT EXISTS "NotificationLog" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "orderId" TEXT,
+      "channel" TEXT NOT NULL,
+      "event" TEXT NOT NULL,
+      "recipient" TEXT NOT NULL,
+      "sent" BOOLEAN NOT NULL DEFAULT 0,
+      "error" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`
     globalForPrisma.__prismaSchemaReady = true
   } catch (e) {
     // Schema already exists — ignore.

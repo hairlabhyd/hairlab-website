@@ -6,8 +6,7 @@ import {
   getOrder,
   claimOrderPaid,
 } from "@/lib/orders";
-import { sendOrderNotifications } from "@/lib/notifications";
-import { notifyCustomerWhatsApp } from "@/lib/whatsapp";
+import { notifyCustomer } from "@/lib/notify";
 
 // ─────────────────────────────────────────────────────────────────
 // BLINKIT MECHANISM: server-to-server payment webhook.
@@ -96,7 +95,10 @@ export async function POST(req: NextRequest) {
     if (
       order.status === "PAID" ||
       order.status === "CONFIRMED" ||
-      order.status === "SHIPPED"
+      order.status === "PREPARING" ||
+      order.status === "PACKED" ||
+      order.status === "SHIPPED" ||
+      order.status === "DELIVERED"
     ) {
       return NextResponse.json({ ok: true, idempotent: true });
     }
@@ -119,10 +121,8 @@ export async function POST(req: NextRequest) {
       `✅ Razorpay webhook: order ${order.id} PAID (${payment?.id || "no payment id"}) — ₹${(order.amount / 100).toFixed(0)} from ${order.customerName}`
     );
 
-    // Email + Telegram — the founder's "money landed, ship it" ping.
-    await sendOrderNotifications(updated || order);
-    // Real-time customer WhatsApp: payment verified, order confirmed.
-    await notifyCustomerWhatsApp(updated || order, "confirmed");
+    // Customer: payment verified, order confirmed (email + WhatsApp).
+    await notifyCustomer(updated || order, "payment_received");
 
     return NextResponse.json({ ok: true, status: "PAID" });
   }

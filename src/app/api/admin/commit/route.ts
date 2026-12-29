@@ -24,6 +24,9 @@ const CommitSchema = z.object({
     accentFrom: z.string(),
     accentTo: z.string(),
     ingredients: z.array(z.string()),
+    hidden: z.boolean().optional(),
+    isNew: z.boolean().optional(),
+    stock: z.number().int().min(0).nullable().optional(),
   }),
 });
 
@@ -43,7 +46,13 @@ function generateProductsFile(products: any[]): string {
     nights: ${p.nights === null ? "null" : p.nights},
     accentFrom: "${p.accentFrom}",
     accentTo: "${p.accentTo}",
-    ingredients: [${p.ingredients.map((i: string) => `"${i}"`).join(", ")}],
+    ingredients: [${p.ingredients.map((i: string) => `"${i}"`).join(", ")}],${
+      p.hidden ? "\n    hidden: true," : ""
+    }${p.isNew ? "\n    isNew: true," : ""}${
+      p.stock !== null && p.stock !== undefined
+        ? `\n    stock: ${p.stock},`
+        : ""
+    }
   }`);
 
   return `// Products stored as a simple JSON file - no database setup needed
@@ -64,6 +73,9 @@ export interface Product {
   accentFrom: string;
   accentTo: string;
   ingredients: string[];
+  hidden?: boolean;
+  isNew?: boolean;
+  stock?: number | null;
 }
 
 export const products: Product[] = [

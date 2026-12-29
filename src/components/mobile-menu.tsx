@@ -8,7 +8,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Menu, X, BookOpen, ShoppingBag, Phone, Mail, Instagram, Heart, Leaf, Truck, ShieldCheck, RefreshCw, Sparkles, Timer, Gamepad2, Search, Gift } from "lucide-react";
+import { Menu, X, BookOpen, ShoppingBag, Phone, Mail, Instagram, Heart, Leaf, Truck, ShieldCheck, RefreshCw, Sparkles, Timer, Gamepad2, Search, Gift, User } from "lucide-react";
 
 const SUBSTACK_URL = "https://yourhairourlab.substack.com/?utm_campaign=profile_chips";
 const INSTAGRAM_URL = "https://www.instagram.com/yourhairourlab/";
@@ -19,6 +19,7 @@ export function MobileMenu() {
 
   const menuItems = [
     { label: "Shop All", href: "#shop", icon: ShoppingBag },
+    { label: "My Account", href: "/account", icon: User },
     { label: "Our Story", href: "#story", icon: Heart },
     { label: "Our Promise", href: "#promise", icon: ShieldCheck },
     { label: "Our Fav Herbs", href: "#herbs", icon: Leaf },

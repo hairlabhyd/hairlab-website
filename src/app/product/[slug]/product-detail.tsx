@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import {
   ArrowLeft,
   Plus,
+  Minus,
+  ShoppingBag,
   Truck,
   ShieldCheck,
   RefreshCw,
@@ -33,6 +35,8 @@ interface Product {
   accentFrom: string;
   accentTo: string;
   ingredients: string[];
+  isNew?: boolean;
+  stock?: number | null;
 }
 
 // Usage guides per product (Sruwa's real instructions — polished English)
@@ -99,10 +103,12 @@ export default function ProductDetailClient({
   const router = useRouter();
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
+  const [qty, setQty] = useState(1);
   const [activeTab, setActiveTab] = useState<
     "description" | "usage" | "reviews"
   >("description");
   const addItem = useCart((s) => s.addItem);
+  const buyNow = useCart((s) => s.buyNow);
 
   useEffect(() => {
     async function fetchProduct() {
@@ -155,6 +161,7 @@ export default function ProductDetailClient({
 
   const usage = usageGuides[product.slug] || usageGuides.mane;
   const price = (product.price / 100).toFixed(0);
+  const soldOut = product.stock === 0;
 
   return (
     <div className="min-h-screen bg-[#F4ECD8]">
@@ -197,10 +204,29 @@ export default function ProductDetailClient({
               <div className="absolute inset-0 bg-gradient-to-t from-[#2C2416]/40 via-transparent to-transparent" />
 
               {product.tagline && (
-                <div className="absolute top-4 left-4">
+                <div className="absolute top-4 left-4 flex flex-col gap-1.5 items-start">
                   <Badge className="bg-[#F4ECD8]/90 text-[#2C2416] hover:bg-[#F4ECD8]/90 rounded-full px-3 text-[10px] tracking-[0.15em] uppercase backdrop-blur-sm">
                     {product.tagline}
                   </Badge>
+                  {product.isNew && (
+                    <Badge className="bg-[#B8860B] text-[#F4ECD8] hover:bg-[#B8860B] rounded-full px-3 text-[10px] tracking-[0.15em] uppercase">
+                      New Arrival
+                    </Badge>
+                  )}
+                </div>
+              )}
+              {!product.tagline && product.isNew && (
+                <div className="absolute top-4 left-4">
+                  <Badge className="bg-[#B8860B] text-[#F4ECD8] hover:bg-[#B8860B] rounded-full px-3 text-[10px] tracking-[0.15em] uppercase">
+                    New Arrival
+                  </Badge>
+                </div>
+              )}
+              {soldOut && (
+                <div className="absolute inset-0 bg-[#2C2416]/50 flex items-center justify-center">
+                  <span className="bg-[#F4ECD8] text-[#2C2416] px-5 py-2 rounded-full text-[11px] tracking-[0.25em] uppercase font-medium">
+                    Sold out
+                  </span>
                 </div>
               )}
 
@@ -323,27 +349,89 @@ export default function ProductDetailClient({
               )}
             </div>
 
-            {/* Add to Cart */}
+            {/* Quantity + Add to Cart + Buy Now */}
             <div className="pt-4 border-t border-[#2C2416]/10">
-              <Button
-                onClick={() => {
-                  addItem({
-                    id: product.id,
-                    slug: product.slug,
-                    name: product.name,
-                    subtitle: product.subtitle,
-                    price: product.price,
-                    image: product.image,
-                    accentFrom: product.accentFrom,
-                    accentTo: product.accentTo,
-                  });
-                  toast.success(`${product.name} added to cart 🍃`);
-                }}
-                className="w-full bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-full py-6 text-[12px] tracking-[0.2em] uppercase font-medium"
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                Add to Cart · ₹{price}
-              </Button>
+              {!soldOut && (
+                <div className="flex items-center gap-3 mb-4">
+                  <span className="text-[11px] tracking-[0.2em] uppercase text-[#2C2416]/60">
+                    Quantity
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setQty(Math.max(1, qty - 1))}
+                      className="h-8 w-8 rounded-full border border-[#2C2416]/20 flex items-center justify-center hover:bg-[#2C2416]/5"
+                      aria-label="Decrease quantity"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="text-base font-medium w-8 text-center">{qty}</span>
+                    <button
+                      onClick={() => setQty(Math.min(10, qty + 1))}
+                      className="h-8 w-8 rounded-full border border-[#2C2416]/20 flex items-center justify-center hover:bg-[#2C2416]/5"
+                      aria-label="Increase quantity"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {soldOut ? (
+                <div className="text-center py-5 bg-[#2C2416]/5 rounded-sm">
+                  <p className="text-sm font-medium text-[#2C2416]">Sold out</p>
+                  <p className="text-xs text-[#2C2416]/60 mt-1">
+                    We hand-blend in small batches — WhatsApp us to know when it&apos;s back.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <Button
+                    onClick={() => {
+                      addItem(
+                        {
+                          id: product.id,
+                          slug: product.slug,
+                          name: product.name,
+                          subtitle: product.subtitle,
+                          price: product.price,
+                          image: product.image,
+                          accentFrom: product.accentFrom,
+                          accentTo: product.accentTo,
+                        },
+                        qty
+                      );
+                      toast.success(`${product.name} added to cart 🍃`);
+                    }}
+                    variant="outline"
+                    className="bg-[#FBF6E9] border-[#1A3D2A] text-[#1A3D2A] hover:bg-[#1A3D2A]/5 rounded-full py-5 text-[11px] tracking-[0.15em] uppercase font-medium"
+                  >
+                    <Plus className="mr-1.5 h-4 w-4" />
+                    Add to Cart
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      buyNow(
+                        {
+                          id: product.id,
+                          slug: product.slug,
+                          name: product.name,
+                          subtitle: product.subtitle,
+                          price: product.price,
+                          image: product.image,
+                          accentFrom: product.accentFrom,
+                          accentTo: product.accentTo,
+                        },
+                        qty
+                      );
+                      toast.success("Taking you to checkout…");
+                    }}
+                    className="bg-[#1A3D2A] hover:bg-[#0F2A1C] text-[#F4ECD8] rounded-full py-5 text-[11px] tracking-[0.15em] uppercase font-medium"
+                  >
+                    <ShoppingBag className="mr-1.5 h-4 w-4" />
+                    Buy Now · ₹{(product.price * qty / 100).toFixed(0)}
+                  </Button>
+                </div>
+              )}
 
               <div className="mt-4">
                 <WhatsAppShare

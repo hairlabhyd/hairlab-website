@@ -10,12 +10,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const baseUrl = "https://www.hairlab.one";
   const lastModified = new Date();
 
-  const productUrls: MetadataRoute.Sitemap = products.map((p) => ({
-    url: `${baseUrl}/product/${p.slug}`,
-    lastModified,
-    changeFrequency: "weekly",
-    priority: 0.9,
-  }));
+  const productUrls: MetadataRoute.Sitemap = products
+    .filter((p) => !p.hidden)
+    .map((p) => ({
+      url: `${baseUrl}/product/${p.slug}`,
+      lastModified,
+      changeFrequency: "weekly",
+      priority: 0.9,
+    }));
 
   return [
     {

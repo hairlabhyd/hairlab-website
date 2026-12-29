@@ -20,11 +20,11 @@ import {
   RefreshCw,
   Sparkles,
   Instagram,
+  User,
 } from "lucide-react";
 import { products as allProducts } from "@/lib/products";
 import { getRatingSummary } from "@/lib/reviews";
 import { StarDisplay } from "@/components/reviews";
-import { CartDrawer } from "@/components/cart-drawer";
 import { CartButton } from "@/components/cart-button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { AdminModal } from "@/components/admin-modal";
@@ -119,9 +119,12 @@ const testimonials = [
 ];
 
 export default function Home() {
-  const products = [...allProducts].sort((a, b) => b.price - a.price);
+  // Hidden products (unlaunched / retired) never reach the storefront.
+  const products = [...allProducts]
+    .filter((p) => !p.hidden)
+    .sort((a, b) => b.price - a.price);
 
-  // Product structured data for SEO (JSON-LD)
+  // Product structured data for SEO (JSON-LD) — visible products only.
   const productStructuredData = {
     "@context": "https://schema.org",
     "@type": "ItemList",
@@ -155,7 +158,6 @@ export default function Home() {
           __html: JSON.stringify(productStructuredData),
         }}
       />
-      <CartDrawer />
       <AdminModal />
 
       {/* GREEN WALL — announcement bar + nav as one continuous dark green wall */}
@@ -213,6 +215,9 @@ export default function Home() {
               <a href="#herbs" className="hover:text-[#F4ECD8] transition-colors">
                 Herbs
               </a>
+              <a href="/account" className="hover:text-[#F4ECD8] transition-colors">
+                Account
+              </a>
             </div>
             <a
               href={INSTAGRAM_URL}
@@ -222,6 +227,13 @@ export default function Home() {
               aria-label="Instagram"
             >
               <Instagram className="h-4 w-4" />
+            </a>
+            <a
+              href="/account"
+              className="sm:hidden text-[#F4ECD8]/75 hover:text-[#F4ECD8] transition-colors"
+              aria-label="Your account"
+            >
+              <User className="h-4 w-4" />
             </a>
             <CartButton />
           </div>
@@ -495,11 +507,25 @@ export default function Home() {
               />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#2C2416]/40 via-transparent to-transparent" />
 
-                  {p.tagline && (
-                    <div className="absolute top-4 left-4">
-                      <Badge className="bg-[#F4ECD8]/90 text-[#2C2416] hover:bg-[#F4ECD8]/90 rounded-full px-3 text-[10px] tracking-[0.15em] uppercase backdrop-blur-sm">
-                        {p.tagline}
-                      </Badge>
+                  {(p.tagline || p.isNew) && (
+                    <div className="absolute top-4 left-4 flex flex-col gap-1.5 items-start">
+                      {p.tagline && (
+                        <Badge className="bg-[#F4ECD8]/90 text-[#2C2416] hover:bg-[#F4ECD8]/90 rounded-full px-3 text-[10px] tracking-[0.15em] uppercase backdrop-blur-sm">
+                          {p.tagline}
+                        </Badge>
+                      )}
+                      {p.isNew && (
+                        <Badge className="bg-[#B8860B] text-[#F4ECD8] hover:bg-[#B8860B] rounded-full px-3 text-[10px] tracking-[0.15em] uppercase">
+                          New Arrival
+                        </Badge>
+                      )}
+                    </div>
+                  )}
+                  {p.stock === 0 && (
+                    <div className="absolute inset-0 bg-[#2C2416]/50 flex items-center justify-center">
+                      <span className="bg-[#F4ECD8] text-[#2C2416] px-4 py-1.5 rounded-full text-[10px] tracking-[0.25em] uppercase font-medium">
+                        Sold out
+                      </span>
                     </div>
                   )}
 
