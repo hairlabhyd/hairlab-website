@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   updateOrder,
-  getOrder,
+  getOrderDurable,
   claimOrderPaid,
   claimOrderPaymentSubmitted,
 } from "@/lib/orders";
@@ -86,7 +86,7 @@ export async function GET(req: NextRequest) {
     let internalOrderId = order_id;
 
     if (internalOrderId) {
-      const internalOrder = await getOrder(internalOrderId);
+      const internalOrder = await getOrderDurable(internalOrderId);
       if (internalOrder) {
         // Atomic claim: the Razorpay webhook races this redirect —
         // whoever claims first confirms, the loser no-ops.
@@ -97,7 +97,7 @@ export async function GET(req: NextRequest) {
         });
 
         if (claimed) {
-          const updated = await getOrder(internalOrderId);
+          const updated = await getOrderDurable(internalOrderId);
           const final = updated || internalOrder;
           await notifyCustomer(final, "payment_received");
         }
@@ -123,7 +123,11 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parsed.data;
-    const internalOrder = await getOrder(data.orderId);
+    // Durable lookup: this request may land on a DIFFERENT serverless
+    // instance than the one that created the order (each has its own
+    // /tmp DB). Fall back to rebuilding the row from Razorpay so a
+    // paying customer is never told "order not found".
+    const internalOrder = await getOrderDurable(data.orderId);
     if (!internalOrder) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
@@ -170,7 +174,7 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const updated = await getOrder(data.orderId);
+      const updated = await getOrderDurable(data.orderId);
       const final = updated || internalOrder;
 
       // Founder: "verify this UTR" ping. Customer: order received,
@@ -322,7 +326,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const updated = await getOrder(data.orderId);
+    const updated = await getOrderDurable(data.orderId);
     await notifyCustomer(updated || internalOrder, "payment_received");
 
     return NextResponse.json({

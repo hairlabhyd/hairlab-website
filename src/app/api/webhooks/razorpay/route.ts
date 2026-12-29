@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import {
-  getOrderByRazorpayId,
+  getOrderByRazorpayIdDurable,
   updateOrder,
   getOrder,
   claimOrderPaid,
@@ -78,7 +78,10 @@ export async function POST(req: NextRequest) {
     (eventType === "payment.captured" || eventType === "order.paid") &&
     razorpayOrderId
   ) {
-    const order = await getOrderByRazorpayId(razorpayOrderId);
+    // Durable: the webhook may hit a different serverless instance
+    // than the one that created the order — rebuild from Razorpay so
+    // captured payments are NEVER dropped with "unknown order".
+    const order = await getOrderByRazorpayIdDurable(razorpayOrderId);
 
     if (!order) {
       // Unknown order id (test pings, deleted orders). Log + ack — a
@@ -151,7 +154,7 @@ export async function POST(req: NextRequest) {
 
   // ── PAYMENT DIED: payment.failed ──
   if (eventType === "payment.failed" && razorpayOrderId) {
-    const order = await getOrderByRazorpayId(razorpayOrderId);
+    const order = await getOrderByRazorpayIdDurable(razorpayOrderId);
     // Only fail orders that never got paid — never clobber a PAID one
     // (customer can retry after a failure on the same order).
     if (order && order.status === "CREATED") {

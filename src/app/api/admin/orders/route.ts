@@ -5,6 +5,7 @@ import {
   setOrderStatus,
   getOrder,
   todayStats,
+  reconcileOrdersFromRazorpay,
   type Order,
 } from "@/lib/orders";
 import { notifyFounder, notifyCustomer, listNotificationLogs } from "@/lib/notify";
@@ -34,6 +35,18 @@ export async function GET(req: NextRequest) {
 
   const view = req.nextUrl.searchParams.get("view") || "attention";
   const withLogs = req.nextUrl.searchParams.get("logs") === "1";
+
+  // Self-heal first: this instance's /tmp DB may not know about orders
+  // created (or paid) on other serverless instances. Pull the last
+  // week of Razorpay orders and write through anything missing, so
+  // the founder always sees the full picture. Best-effort — failures
+  // never block the dashboard.
+  try {
+    const added = await reconcileOrdersFromRazorpay();
+    if (added > 0) console.log(`🔁 Admin reconcile: +${added} order(s) from Razorpay`);
+  } catch (e) {
+    console.warn("⚠️ Admin reconcile failed (non-blocking):", e);
+  }
 
   let orders: Order[] = [];
   if (view === "attention") {

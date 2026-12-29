@@ -75,6 +75,110 @@ export interface PaymentVerification {
   apiChecked?: boolean; // false = API unreachable, HMAC-only decision
 }
 
+// ─────────────────────────────────────────────────────────────────
+// DURABLE ORDER LOOKUPS (why these exist — live incident 2026-12-29):
+// Orders live in a SQLite file under /tmp on Vercel serverless —
+// PER INSTANCE and wiped on cold start. When verify / webhook /
+// tracking / admin land on a different instance than the one that
+// created the order, the local DB says "not found" and payments
+// went unverified (the live "payment doesn't complete" reports).
+// Razorpay itself is the one durable store we already pay for, so
+// these helpers let the app rebuild order rows from Razorpay
+// (receipt = our internal HL-XXXXXX id, notes carry the order data).
+// ─────────────────────────────────────────────────────────────────
+
+export interface RazorpayOrderEntity {
+  id: string;
+  entity?: string;
+  amount: number;
+  amount_paid?: number;
+  amount_due?: number;
+  currency?: string;
+  receipt: string | null;
+  status: string; // created | attempted | paid
+  attempts?: number;
+  notes?: Record<string, string>;
+  created_at?: number; // unix seconds
+}
+
+export async function fetchRazorpayOrderById(
+  orderId: string
+): Promise<RazorpayOrderEntity | null> {
+  const razorpay = getRazorpay();
+  if (!razorpay) return null;
+  try {
+    return (await razorpay.orders.fetch(orderId)) as RazorpayOrderEntity;
+  } catch {
+    return null;
+  }
+}
+
+// GET /orders supports ?receipt= — our internal id is the receipt.
+export async function fetchRazorpayOrdersByReceipt(
+  receipt: string
+): Promise<RazorpayOrderEntity[]> {
+  const razorpay = getRazorpay();
+  if (!razorpay) return [];
+  try {
+    const res: any = await razorpay.orders.all({ receipt, count: 10 });
+    const items: any[] = Array.isArray(res?.items)
+      ? res.items
+      : Array.isArray(res)
+      ? res
+      : [];
+    return items.filter((o: any) => o?.receipt === receipt);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchRecentRazorpayOrders(
+  withinMs: number
+): Promise<RazorpayOrderEntity[]> {
+  const razorpay = getRazorpay();
+  if (!razorpay) return [];
+  try {
+    const from = Math.floor((Date.now() - withinMs) / 1000);
+    const res: any = await razorpay.orders.all({ from, count: 100 });
+    return Array.isArray(res?.items)
+      ? (res.items as RazorpayOrderEntity[])
+      : Array.isArray(res)
+      ? (res as RazorpayOrderEntity[])
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+// The captured payment for an order, if any — lets the reuse path
+// detect "the earlier attempt actually PAID" before recharging.
+export async function fetchCapturedPaymentForOrder(
+  razorpayOrderId: string
+): Promise<{ id: string; status: string; amount: number; createdAtMs: number } | null> {
+  const razorpay = getRazorpay();
+  if (!razorpay) return null;
+  try {
+    const res: any = await razorpay.orders.fetchPayments(razorpayOrderId);
+    const items: any[] = Array.isArray(res?.items)
+      ? res.items
+      : Array.isArray(res)
+      ? res
+      : [];
+    const captured = items.find(
+      (p: any) => p?.status === "captured" || p?.status === "authorized"
+    );
+    if (!captured) return null;
+    return {
+      id: captured.id,
+      status: captured.status,
+      amount: captured.amount,
+      createdAtMs: (captured.created_at || 0) * 1000,
+    };
+  } catch {
+    return null;
+  }
+}
+
 // Fetch the payment from Razorpay and verify it belongs to THIS order
 // and captured THIS order's exact amount.
 //

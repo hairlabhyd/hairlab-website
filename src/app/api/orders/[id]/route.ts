@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrder } from "@/lib/orders";
+import { getOrderDurable } from "@/lib/orders";
 import { getUpiId } from "@/lib/settings";
 import { rateLimited, clientIp } from "@/lib/rate-limit";
 import type { OrderStatus } from "@/lib/order-state";
@@ -32,7 +32,11 @@ export async function GET(
       );
     }
 
-    const order = await getOrder(id);
+    // Durable: the email link may be opened long after the checkout,
+    // on a different serverless instance than the one that created
+    // the order. Rebuild from Razorpay (receipt lookup) when this
+    // instance's /tmp DB has never seen it.
+    const order = await getOrderDurable(id);
 
     if (!order) {
       return NextResponse.json(

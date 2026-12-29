@@ -10,6 +10,12 @@ import {
   canTransition,
   isPaidStatus,
 } from "./order-state";
+import {
+  fetchRazorpayOrderById,
+  fetchRazorpayOrdersByReceipt,
+  fetchRecentRazorpayOrders,
+  type RazorpayOrderEntity,
+} from "./razorpay";
 
 export interface OrderItem {
   id: string;
@@ -353,6 +359,161 @@ export async function countRecentOrdersForPhone(
   return db.order.count({
     where: { customerPhone: phone, createdAt: { gte: since } },
   });
+}
+
+// ─────────────────────────────────────────────────────────────────
+// RAZORPAY-BACKED DURABILITY (live incident 2026-12-29).
+//
+// The order DB is a per-instance /tmp SQLite on Vercel serverless:
+// cold starts begin with an EMPTY database and concurrent requests
+// can be served by different instances. Orders created on instance A
+// were invisible to verify / webhook / tracking / admin requests that
+// landed on instance B — payments succeeded at the gateway but the
+// site never confirmed them ("payment doesn't complete"), and the
+// founder's dashboard randomly lost orders.
+//
+// Razorpay is the one DURABLE store in this stack (orders created
+// there persist; our internal order id is their `receipt`, and the
+// create-order API now stores the full order payload in `notes`).
+// The functions below rebuild local order rows from Razorpay so the
+// payment-critical paths self-heal on ANY instance.
+// ─────────────────────────────────────────────────────────────────
+
+// Compact cart note shared by create-order and the matchers below:
+// "karux1|manex2" — same format as the create-order itemsSignature.
+export function itemsSignatureNote(
+  items: { id: string; quantity: number }[]
+): string {
+  return items
+    .map((i) => `${i.id}x${i.quantity}`)
+    .sort()
+    .join("|");
+}
+
+// Rebuild (write-through) a local order row from a Razorpay order.
+// Never clobbers an existing local row — local truth (statuses the
+// founder set, payment ids) always wins.
+export async function reconstructOrderFromRazorpayEntity(
+  rzpOrder: RazorpayOrderEntity
+): Promise<Order | undefined> {
+  const db = await getDb();
+  const id = rzpOrder?.receipt || "";
+  if (!id.startsWith("HL-")) return undefined;
+
+  const existing = await db.order.findUnique({
+    where: { id },
+    include: { items: true },
+  });
+  if (existing) return toOrder(existing);
+
+  const notes = rzpOrder.notes || {};
+  const lines = String(notes.items || "")
+    .split("|")
+    .filter(Boolean)
+    .map((l) => {
+      const m = l.match(/^(.+?)x(\d+)$/);
+      return m ? { productId: m[1], quantity: parseInt(m[2], 10) } : null;
+    })
+    .filter(Boolean) as { productId: string; quantity: number }[];
+  if (!lines.length) return undefined; // pre-durability order — nothing to rebuild from
+
+  const itemRows = lines.map(({ productId, quantity }) => {
+    const product = staticProducts.find((p) => p.id === productId);
+    return {
+      productId,
+      name: product?.name || productId,
+      price: product?.price || 0,
+      quantity,
+    };
+  });
+
+  const status: OrderStatus = rzpOrder.status === "paid" ? "PAID" : "CREATED";
+  try {
+    const created = await db.order.create({
+      data: {
+        id,
+        customerName: notes.customerName || "Customer",
+        customerEmail: (notes.customerEmail || "unknown@hairlab.one").toLowerCase(),
+        customerPhone: (notes.customerPhone || "").replace(/\D/g, ""),
+        shippingAddress: notes.shippingAddress || "",
+        shippingCity: notes.shippingCity || "",
+        shippingPincode: notes.shippingPincode || "",
+        shippingState: notes.shippingState || "",
+        amount: typeof rzpOrder.amount === "number" ? rzpOrder.amount : 0,
+        itemsTotal: parseInt(notes.itemsTotal || "", 10) || rzpOrder.amount || 0,
+        shipping: parseInt(notes.shipping || "", 10) || 0,
+        codFee: parseInt(notes.codFee || "", 10) || 0,
+        paymentMethod: "online",
+        status,
+        razorpayOrderId: rzpOrder.id,
+        items: { create: itemRows },
+      },
+      include: { items: true },
+    });
+    console.log(
+      `🔁 Reconstructed order ${id} from Razorpay ${rzpOrder.id} (status ${status})`
+    );
+    return toOrder(created);
+  } catch {
+    return undefined;
+  }
+}
+
+// Durable get-by-internal-id: local DB first, then Razorpay (receipt).
+export async function getOrderDurable(id: string): Promise<Order | undefined> {
+  const local = await getOrder(id);
+  if (local) return local;
+  const matches = await fetchRazorpayOrdersByReceipt(id);
+  for (const ro of matches) {
+    const order = await reconstructOrderFromRazorpayEntity(ro);
+    if (order) return order;
+  }
+  return undefined;
+}
+
+// Durable get-by-razorpay-order-id (verify + webhook paths).
+export async function getOrderByRazorpayIdDurable(
+  razorpayOrderId: string
+): Promise<Order | undefined> {
+  const local = await getOrderByRazorpayId(razorpayOrderId);
+  if (local) return local;
+  const ro = await fetchRazorpayOrderById(razorpayOrderId);
+  if (!ro) return undefined;
+  return reconstructOrderFromRazorpayEntity(ro);
+}
+
+// Recent Razorpay orders whose notes carry this phone — the
+// cross-instance view of "this customer's recent online orders".
+export async function findRazorpayOrdersForPhone(
+  phone: string,
+  withinMs: number
+): Promise<RazorpayOrderEntity[]> {
+  const all = await fetchRecentRazorpayOrders(withinMs);
+  const digits = (phone || "").replace(/\D/g, "");
+  return all.filter(
+    (o) => (o.notes?.customerPhone || "").replace(/\D/g, "") === digits
+  );
+}
+
+// Founder dashboard self-heal: pull recent Razorpay orders and
+// write-through any that this instance's DB has never seen. Returns
+// how many were added. Best-effort — never blocks the dashboard.
+export async function reconcileOrdersFromRazorpay(
+  withinMs = 7 * 24 * 60 * 60 * 1000
+): Promise<number> {
+  const db = await getDb();
+  const all = await fetchRecentRazorpayOrders(withinMs);
+  let added = 0;
+  for (const ro of all) {
+    const id = ro.receipt || "";
+    if (!id.startsWith("HL-")) continue;
+    const exists = await db.order.findUnique({ where: { id } });
+    if (!exists) {
+      const order = await reconstructOrderFromRazorpayEntity(ro);
+      if (order) added++;
+    }
+  }
+  return added;
 }
 
 // Today's stats for the admin dashboard (Asia/Kolkata day boundary).

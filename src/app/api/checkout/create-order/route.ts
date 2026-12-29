@@ -5,9 +5,17 @@ import {
   findRecentDuplicateOrder,
   findRecentPaidOrder,
   countRecentOrdersForPhone,
+  findRazorpayOrdersForPhone,
+  reconstructOrderFromRazorpayEntity,
+  itemsSignatureNote,
   type Order,
 } from "@/lib/orders";
-import { getRazorpay, razorpayKeysConfigured } from "@/lib/razorpay";
+import {
+  getRazorpay,
+  razorpayKeysConfigured,
+  fetchRazorpayOrderById,
+  fetchCapturedPaymentForOrder,
+} from "@/lib/razorpay";
 
 class LineError extends Error {}
 import { products } from "@/lib/products";
@@ -215,24 +223,52 @@ export async function POST(req: NextRequest) {
     // hand back the SAME order (and its still-open Razorpay order)
     // rather than stacking twins.
     //
-    // ── DOUBLE-CHARGE GUARD (runs first, unless forceNew) ──
-    // If this exact cart was already PAID for in the last hour, the
-    // customer almost certainly paid, lost the confirmation page
-    // (UPI-app round trip / tab discard), and is trying again in a
-    // panic. Answer alreadyPaid — the client shows their paid order
-    // instead of opening a second charge. (The client offers "place
-    // a new order" for a genuine second purchase → forceNew.)
+    // ── DOUBLE-CHARGE GUARD (local first, then Razorpay) ──
+    // If this exact cart was already PAID for recently, the customer
+    // almost certainly paid, lost the confirmation page (UPI-app
+    // round trip / tab discard / instance rotation), and is trying
+    // again in a panic. Answer alreadyPaid — the client shows their
+    // paid order instead of opening a second charge. (The client
+    // offers "place a new order" for a genuine second purchase →
+    // forceNew.)
+    //
+    // The local search only sees THIS serverless instance's /tmp DB;
+    // when it misses, ask Razorpay (durable) for this phone's recent
+    // orders — that covers the cross-instance case too.
     let order: Order | null = null;
     let reusedOrder = false;
     if (data.paymentMethod === "online" && !data.forceNew) {
-      const paid = await findRecentPaidOrder({
+      let paid = await findRecentPaidOrder({
         phone,
         itemsTotal: totals.itemsTotal,
         itemsSignature,
       });
+      let paidViaRazorpay = false;
+      if (!paid) {
+        // Cross-instance: rebuild the answer from Razorpay's notes.
+        try {
+          const rzpForPhone = await findRazorpayOrdersForPhone(phone, 60 * 60 * 1000);
+          const paidMatch = rzpForPhone.find(
+            (o) =>
+              o.status === "paid" &&
+              o.notes?.items === itemsSignatureNote(
+                data.items.map((i) => ({ id: i.id, quantity: i.quantity }))
+              )
+          );
+          if (paidMatch) {
+            const reconstructed = await reconstructOrderFromRazorpayEntity(paidMatch);
+            if (reconstructed) {
+              paid = reconstructed;
+              paidViaRazorpay = true;
+            }
+          }
+        } catch {
+          /* gateway hiccup — fall through to normal creation */
+          }
+      }
       if (paid) {
         console.log(
-          `🛡️ Double-charge guard: ${data.customerName} re-checked-out paid order ${paid.id} — returning alreadyPaid`
+          `🛡️ Double-charge guard${paidViaRazorpay ? " (Razorpay)" : ""}: ${data.customerName} re-checked-out paid order ${paid.id} — returning alreadyPaid`
         );
         return NextResponse.json({
           alreadyPaid: true,
@@ -241,12 +277,36 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      const dupe = await findRecentDuplicateOrder({
+      let dupe = await findRecentDuplicateOrder({
         phone,
         paymentMethod: "online",
         itemsTotal: totals.itemsTotal,
         itemsSignature,
       });
+      if (!dupe) {
+        // Cross-instance reuse: another instance may hold this
+        // customer's still-open order (and its still-open Razorpay
+        // order). Reusing it keeps ONE order per cart per window no
+        // matter how instances rotate.
+        try {
+          const rzpForPhone = await findRazorpayOrdersForPhone(phone, 10 * 60 * 1000);
+          const reusable = rzpForPhone
+            .filter(
+              (o) =>
+                o.status !== "paid" &&
+                o.notes?.items === itemsSignatureNote(
+                  data.items.map((i) => ({ id: i.id, quantity: i.quantity }))
+                )
+            )
+            .sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
+          if (reusable) {
+            const reconstructed = await reconstructOrderFromRazorpayEntity(reusable);
+            if (reconstructed) dupe = reconstructed;
+          }
+        } catch {
+          /* gateway hiccup — create fresh below */
+        }
+      }
       if (dupe) {
         order = dupe;
         reusedOrder = true;
