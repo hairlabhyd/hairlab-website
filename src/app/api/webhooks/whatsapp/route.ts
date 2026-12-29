@@ -24,8 +24,10 @@ import { NextRequest, NextResponse } from "next/server";
 
 // Shared secret for the handshake. Env var (Vercel) wins; the fallback
 // keeps the endpoint working with zero Vercel setup.
+// ROTATED 2026-12-29 — the previous token was shared in a chat; it is
+// no longer valid.
 const VERIFY_TOKEN =
-  process.env.WHATSAPP_VERIFY_TOKEN || "hl_wbk_6SCNw9i6DCoJONx8X9l52qz2Rkw8";
+  process.env.WHATSAPP_VERIFY_TOKEN || "hl_wbk_34e81bb2dc93c73b05064c0dbf380a0422db28c0a83b272e";
 
 export async function GET(req: NextRequest) {
   const mode = req.nextUrl.searchParams.get("hub.mode");
