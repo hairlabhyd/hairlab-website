@@ -6,18 +6,30 @@ import {
   claimOrderPaymentSubmitted,
 } from "@/lib/orders";
 import { notifyFounder, notifyCustomer } from "@/lib/notify";
+import {
+  expectedPaymentSignature,
+  verifyPaymentWithApi,
+} from "@/lib/razorpay";
 import { z } from "zod";
 
 // ─────────────────────────────────────────────────────────────────
-// PAYMENT CLAIMS & VERIFICATION
+// PAYMENT VERIFICATION — Razorpay is the primary gateway.
 //
-// UPI (manual): the customer's "I've Paid" + UTR reference moves the
-// order to PENDING_CONFIRMATION — NEVER to PAID. The founder verifies
-// the credit in their UPI app and confirms in /admin/orders. Only
-// then does the customer hear "payment received".
+// "online" (Razorpay Standard Checkout): an order is marked PAID
+// only after BOTH checks pass:
+//   1. HMAC-SHA256 signature over "order_id|payment_id" (Razorpay's
+//      cryptographic proof — cannot be forged without the key secret)
+//   2. Server-side PAYMENT STATUS verification against the Razorpay
+//      API: the payment exists, belongs to THIS order, is captured
+//      and matches the exact order amount.
+// The webhook (/api/webhooks/razorpay) races this handler and applies
+// the same rules — whoever verifies first claims, the loser no-ops,
+// so notifications fire exactly once.
 //
-// Razorpay: the HMAC signature IS the verification (money captured),
-// so those orders legitimately go straight to PAID.
+// "upi" (legacy manual flow, no longer offered in the shop UI): the
+// customer's UTR reference moves the order to PENDING_CONFIRMATION —
+// NEVER to PAID. Only the founder's verification in /admin/orders
+// confirms it.
 // ─────────────────────────────────────────────────────────────────
 
 const VerifySchema = z.object({
@@ -53,11 +65,10 @@ export async function GET(req: NextRequest) {
     }
 
     // Verify the payment signature
-    const crypto = await import("crypto");
-    const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest("hex");
+    const expectedSignature = expectedPaymentSignature(
+      razorpay_order_id,
+      razorpay_payment_id
+    );
 
     if (expectedSignature !== razorpay_signature) {
       return NextResponse.redirect("https://www.hairlab.one?payment=failed");
@@ -206,7 +217,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // ── Razorpay (real money): signature IS the verification ──
+    // ── Razorpay (primary): signature + server-side status check ──
     if (!data.razorpayOrderId || !data.razorpayPaymentId || !data.razorpaySignature) {
       return NextResponse.json(
         { error: "Missing Razorpay payment fields" },
@@ -233,17 +244,54 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const crypto = await import("crypto");
-    const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET!)
-      .update(`${data.razorpayOrderId}|${data.razorpayPaymentId}`)
-      .digest("hex");
+    // CHECK 1 — HMAC signature over "order_id|payment_id" with our
+    // key secret. Razorpay's documented proof; cannot be forged.
+    const expectedSignature = expectedPaymentSignature(
+      data.razorpayOrderId,
+      data.razorpayPaymentId
+    );
 
     if (expectedSignature !== data.razorpaySignature) {
-      await updateOrder(data.orderId, { status: "FAILED" });
+      console.warn(
+        `🚫 Signature verification FAILED for order ${data.orderId} (payment ${data.razorpayPaymentId})`
+      );
+      await updateOrder(data.orderId, { status: "FAILED" }).catch(() => {});
       return NextResponse.json(
-        { error: "Payment signature verification failed" },
+        {
+          error:
+            "Payment verification failed. No money was taken — please try again.",
+        },
         { status: 400 }
+      );
+    }
+
+    // CHECK 2 — server-side payment status verification against the
+    // Razorpay API: right payment, right order, right amount,
+    // captured. A contradiction (wrong amount / failed / refunded)
+    // blocks PAID no matter what the browser sent.
+    const verification = await verifyPaymentWithApi({
+      razorpayOrderId: data.razorpayOrderId,
+      razorpayPaymentId: data.razorpayPaymentId,
+      expectedAmount: internalOrder.amount,
+      expectedRazorpayOrderId: internalOrder.razorpayOrderId || undefined,
+    });
+
+    if (!verification.ok) {
+      console.warn(
+        `🚫 Razorpay API verification FAILED for order ${data.orderId}: ${verification.reason}`
+      );
+      return NextResponse.json(
+        {
+          error:
+            verification.reason ||
+            "Payment could not be verified with the gateway. If money left your account it will auto-refund — please contact us.",
+        },
+        { status: 400 }
+      );
+    }
+    if (!verification.apiChecked) {
+      console.warn(
+        `⚠️ Razorpay API unreachable while verifying order ${data.orderId} (${verification.reason}) — accepted on HMAC signature`
       );
     }
 

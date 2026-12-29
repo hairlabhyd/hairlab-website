@@ -14,7 +14,6 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { useCart } from "@/lib/cart";
-import { UpiPaymentPanel } from "@/components/upi-payment-panel";
 import {
   Minus,
   Plus,
@@ -73,11 +72,11 @@ export function CartDrawer() {
   const router = useRouter();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [processing, setProcessing] = useState(false);
-  // "upi"    = Direct UPI (default — works everywhere, founder verifies UTR)
-  // "online" = Razorpay (premium auto-verified checkout, shown only if keys configured)
+  // "online" = Razorpay Standard Checkout (PRIMARY — UPI intent + QR
+  //            + cards + netbanking + wallets, auto-verified server-side)
   // "cod"    = Cash on delivery
-  const [paymentMethod, setPaymentMethod] = useState<"online" | "upi" | "cod">("upi");
-  const [razorpayAvailable, setRazorpayAvailable] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"online" | "cod">("online");
+  const [razorpayAvailable, setRazorpayAvailable] = useState(true);
   const [showShippingInfo, setShowShippingInfo] = useState(false);
   const [showCodInfo, setShowCodInfo] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -87,14 +86,6 @@ export function CartDrawer() {
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string | "new">("new");
 
-  // The live UPI payment overlay (order created, payment pending).
-  const [upiOrder, setUpiOrder] = useState<{
-    orderId: string;
-    upiId: string;
-    upiPayee: string;
-    amount: number;
-  } | null>(null);
-
   const subtotal = getSubtotal();
   const isFreeShipping = subtotal >= SHIPPING_FREE_THRESHOLD || subtotal === 0;
   const shipping = isFreeShipping ? 0 : SHIPPING_FEE;
@@ -103,16 +94,23 @@ export function CartDrawer() {
   const totalItems = getTotalItems();
   const remainingForFree = SHIPPING_FREE_THRESHOLD - subtotal;
 
-  // Detect whether Razorpay keys are configured on the backend.
+  // Detect whether Razorpay keys are configured on the backend. Keys
+  // present → online is the default. Keys missing (rare, misconfig) →
+  // fall back to COD and say so — checkout must never dead-end.
   useEffect(() => {
     let cancelled = false;
     fetch("/api/checkout/razorpay-status")
       .then((r) => r.json())
       .then((d) => {
         if (cancelled) return;
-        if (d.available) setRazorpayAvailable(true);
+        if (d.available) {
+          setRazorpayAvailable(true);
+        } else {
+          setRazorpayAvailable(false);
+          setPaymentMethod("cod");
+        }
       })
-      .catch(() => {/* not available — stay on direct UPI */});
+      .catch(() => {/* keep online default; create-order guards anyway */});
     return () => { cancelled = true; };
   }, []);
 
@@ -194,46 +192,7 @@ export function CartDrawer() {
     closeCart();
     setCheckoutOpen(false);
     setForm(emptyForm);
-    setPaymentMethod("upi");
-  }
-
-  // After the UTR reference is submitted: land the customer on the
-  // live tracking page (it polls — flips green when the founder
-  // verifies the payment).
-  function finishUpi(orderId: string) {
-    setUpiOrder(null);
-    resetCheckout();
-    router.push(`/order-confirmation?id=${orderId}`);
-  }
-
-  // Razorpay escape hatch: VPN-block, bank decline, or dismissal —
-  // create a fresh direct-UPI order for the same cart. The abandoned
-  // Razorpay order stays CREATED and auto-expires after 30 min.
-  async function fallbackToUpi(reason: string) {
-    try {
-      const res = await fetch("/api/checkout/create-order", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...form,
-          items: items.map((i) => ({ id: i.id, quantity: i.quantity })),
-          paymentMethod: "upi",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.upi) throw new Error(data.error || "Could not switch to UPI. Please retry.");
-      toast.success(`${reason} — switched to direct UPI.`);
-      closeCart();
-      setCheckoutOpen(false);
-      setUpiOrder({
-        orderId: data.orderId,
-        upiId: data.upiId,
-        upiPayee: data.upiPayee,
-        amount: data.amount,
-      });
-    } catch (e: any) {
-      toast.error(e.message || "Could not switch to UPI. Please retry.");
-    }
+    setPaymentMethod("online");
   }
 
   async function handlePayment() {
@@ -295,23 +254,13 @@ export function CartDrawer() {
         return;
       }
 
-      // Direct UPI — show the payment panel (QR + intents + UTR).
-      // The order stays CREATED until the founder verifies payment.
-      if (orderData.upi) {
-        closeCart();
-        setCheckoutOpen(false);
-        setUpiOrder({
-          orderId: orderData.orderId,
-          upiId: orderData.upiId,
-          upiPayee: orderData.upiPayee,
-          amount: orderData.amount,
-        });
-        return;
-      }
-
-      // Razorpay hosted checkout — auto-verified via signature.
+      // Razorpay hosted checkout — the PRIMARY payment journey.
+      // On mobile the customer can pick a UPI app (intent opens with
+      // the amount prefilled and returns here), on desktop UPI shows a
+      // QR; cards / netbanking / wallets all live in the same modal.
+      // Verification happens server-side the moment the modal returns.
       if (orderData.key && orderData.razorpayOrderId) {
-        await new Promise<void>((resolve, reject) => {
+        await new Promise<void>((resolve) => {
           const rzp = (window as any).Razorpay({
             key: orderData.key,
             amount: orderData.amount,
@@ -325,6 +274,7 @@ export function CartDrawer() {
               email: form.customerEmail,
               contact: form.customerPhone,
             },
+            notes: { internalOrderId: orderData.orderId },
             theme: { color: "#1A3D2A" },
             handler: async (response: any) => {
               try {
@@ -349,31 +299,39 @@ export function CartDrawer() {
                 router.push(`/order-confirmation?id=${orderId}`);
                 resolve();
               } catch (e: any) {
-                toast.error(e.message || "Payment verification failed");
-                reject(e);
+                toast.error(
+                  e.message ||
+                    "We couldn't verify this payment. If money left your account it is safe — WhatsApp us and we'll sort it out."
+                );
+                // Checkout stays open with the cart intact — the order
+                // is saved; tapping Pay Now reuses it, no duplicates.
+                resolve();
               }
             },
             modal: {
               ondismiss: () => {
-                // Customer closed the modal — land them in the
-                // direct-UPI flow instead of a dead end.
-                fallbackToUpi("Payment window closed");
+                // Customer closed the modal — no dead end, no duplicate
+                // orders: the saved order is reused when they tap Pay
+                // Now again (still open in this sheet).
+                toast.info(
+                  "Payment window closed — your order is saved. Tap Pay Now when you're ready."
+                );
                 resolve();
               },
             },
           });
           rzp.on?.("payment.failed", (resp: any) => {
             toast.error(
-              resp?.error?.description || "Razorpay couldn't process it."
+              resp?.error?.description ||
+                "The payment didn't go through. You can try again — no money was taken."
             );
-            fallbackToUpi("Razorpay issue");
           });
           rzp.open();
         });
         return;
       }
 
-      toast.error("Could not process this payment method. Please choose UPI or COD.");
+      toast.error("Could not start the payment. Please try again, or choose Cash on Delivery.");
     } catch (e: any) {
       console.error(e);
       toast.error(e.message || "Something went wrong");
@@ -532,7 +490,7 @@ export function CartDrawer() {
                 </Button>
                 <p className="text-[10px] text-center text-[#2C2416]/50 flex items-center justify-center gap-1">
                   <Lock className="h-3 w-3" />
-                  Secure UPI · Cash on Delivery
+                  UPI · Cards · Cash on Delivery
                 </p>
               </div>
             </>
@@ -735,7 +693,7 @@ export function CartDrawer() {
                 </Label>
               </div>
 
-              <div className={`grid gap-2 ${razorpayAvailable ? "grid-cols-3" : "grid-cols-2"}`}>
+              <div className={`grid gap-2 ${razorpayAvailable ? "grid-cols-2" : "grid-cols-1"}`}>
                 {razorpayAvailable && (
                   <button
                     type="button"
@@ -747,28 +705,12 @@ export function CartDrawer() {
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-[#2C2416]">Card / Wallet</span>
-                      <span className="text-[9px] text-[#5C6B3A] bg-[#5C6B3A]/10 px-1 rounded">SECURE</span>
+                      <span className="text-xs font-medium text-[#2C2416]">UPI / Card</span>
+                      <span className="text-[9px] text-[#5C6B3A] bg-[#5C6B3A]/10 px-1 rounded">RECOMMENDED</span>
                     </div>
-                    <p className="text-[10px] text-[#2C2416]/60 mt-1">Razorpay · cards &amp; wallets</p>
+                    <p className="text-[10px] text-[#2C2416]/60 mt-1">UPI · cards · netbanking · wallets</p>
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod("upi")}
-                  className={`p-3 rounded-sm border-2 text-left transition-all ${
-                    paymentMethod === "upi"
-                      ? "border-[#1A3D2A] bg-[#1A3D2A]/5"
-                      : "border-[#2C2416]/10 bg-[#FBF6E9]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-[#2C2416]">UPI Direct</span>
-                    <span className="text-[9px] text-[#5C6B3A] bg-[#5C6B3A]/10 px-1 rounded">RECOMMENDED</span>
-                  </div>
-                  <p className="text-[10px] text-[#2C2416]/60 mt-1">PhonePe · GPay · Paytm — never blocked</p>
-                </button>
 
                 <button
                   type="button"
@@ -789,14 +731,18 @@ export function CartDrawer() {
                 </button>
               </div>
 
-              {paymentMethod === "online" && (
-                <p className="text-[10px] text-[#2C2416]/50 mt-2 leading-relaxed italic">
-                  Pay via Razorpay — cards, netbanking &amp; wallets, verified instantly. If Razorpay flags your network (&ldquo;VPN&rdquo; error), we automatically switch you to direct UPI.
+              {!razorpayAvailable && (
+                <p className="text-[10px] text-[#B8553C] mt-2 leading-relaxed italic">
+                  Online payments are temporarily unavailable — Cash on Delivery is
+                  active. WhatsApp us if you need to pay online: +91 76739 03617.
                 </p>
               )}
-              {paymentMethod === "upi" && (
+              {razorpayAvailable && paymentMethod === "online" && (
                 <p className="text-[10px] text-[#2C2416]/50 mt-2 leading-relaxed italic">
-                  Pay with PhonePe / GPay / Paytm. After paying, submit your UPI reference — we verify it and confirm your order (usually within a few hours).
+                  Secure Razorpay checkout. On mobile, pick a UPI app and it opens
+                  with the amount filled in; on desktop you can scan the UPI QR.
+                  Cards, netbanking &amp; wallets work too. Payment is verified
+                  instantly and your order confirms automatically.
                 </p>
               )}
               {paymentMethod === "cod" && (
@@ -998,66 +944,21 @@ export function CartDrawer() {
                   <ShoppingBag className="mr-2 h-4 w-4" />
                   Place Order · {formatPrice(total)} COD
                 </>
-              ) : paymentMethod === "online" ? (
-                <>
-                  <Lock className="mr-2 h-4 w-4" />
-                  Pay {formatPrice(total)} Securely
-                </>
               ) : (
                 <>
                   <Lock className="mr-2 h-4 w-4" />
-                  Pay {formatPrice(total)} via UPI
+                  Pay {formatPrice(total)} Securely
                 </>
               )}
             </Button>
             <p className="text-[10px] text-center text-[#2C2416]/50 mt-2">
               {paymentMethod === "cod"
                 ? "📦 Pay when delivered · 5-10 day delivery"
-                : paymentMethod === "online"
-                ? "🔒 Razorpay · auto-verified · 5-10 day delivery"
-                : "⚡ UPI · order confirmed after we verify your payment"}
+                : "🔒 Secure Razorpay checkout · instant confirmation · 5-10 day delivery"}
             </p>
           </div>
         </SheetContent>
       </Sheet>
-
-      {/* UPI PAYMENT OVERLAY — order created, payment pending. The
-          panel holds the QR (desktop), app intents (mobile), copyable
-          UPI ID and the UTR submission. Nothing here marks the order
-          paid — the founder does that after verifying the credit. */}
-      {upiOrder && (
-        <div className="fixed inset-0 z-[200] bg-[#1A3D2A] flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
-          <div className="w-full max-w-md flex items-center justify-between mb-3">
-            <p className="text-[10px] tracking-[0.3em] uppercase text-[#B8860B]">
-              Order placed · payment pending
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                setUpiOrder(null);
-                resetCheckout();
-                router.push(`/order-confirmation?id=${upiOrder.orderId}`);
-              }}
-              className="text-[#F4ECD8]/60 hover:text-[#F4ECD8] p-1"
-              aria-label="Pay later — track order"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-          <UpiPaymentPanel
-            orderId={upiOrder.orderId}
-            upiId={upiOrder.upiId}
-            upiPayee={upiOrder.upiPayee}
-            amount={upiOrder.amount}
-            onSubmitted={finishUpi}
-          />
-          <p className="text-[10px] text-[#F4ECD8]/50 mt-4 text-center max-w-md leading-relaxed">
-            Closed by mistake? Your order is saved — reopen it anytime from the
-            tracking link we emailed you. Help? WhatsApp{" "}
-            <strong className="text-[#F4ECD8]/80">+91 76739 03617</strong>
-          </p>
-        </div>
-      )}
     </>
   );
 }

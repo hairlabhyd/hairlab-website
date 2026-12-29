@@ -154,7 +154,7 @@ export function customerJourney(
         banner: isCod ? "cod" : "incomplete",
         steps: isCod
           ? [placed, payStep("active"), ...fulfilmentSteps("todo", "todo", "todo", "todo")]
-          : [placed, payStep("active", "Complete your UPI payment below"), ...fulfilmentSteps("todo", "todo", "todo", "todo")],
+          : [placed, payStep("active", "Tap Pay now below — UPI, card or netbanking"), ...fulfilmentSteps("todo", "todo", "todo", "todo")],
       };
 
     case "PENDING_CONFIRMATION":

@@ -68,7 +68,7 @@ export async function GET(
       shipTo: `${order.shippingCity}, ${order.shippingState} ${order.shippingPincode}`,
       // UPI details for orders still awaiting payment — same source
       // as checkout (env > admin setting > default), never a
-      // hard-coded second copy.
+      // hard-coded second copy. (Legacy manual-UPI orders only.)
       upiId:
         order.paymentMethod === "upi" &&
         (status === "CREATED" || status === "PENDING_CONFIRMATION")
@@ -78,6 +78,20 @@ export async function GET(
         order.paymentMethod === "upi" &&
         (status === "CREATED" || status === "PENDING_CONFIRMATION")
           ? "HAIR LAB."
+          : undefined,
+      // Razorpay repayment for online orders still awaiting payment:
+      // the tracking page offers a "Pay now" button that reopens the
+      // hosted checkout with the SAME still-open Razorpay order. The
+      // key id is Razorpay's publishable key (public by design — the
+      // same one checkout.js uses); the key SECRET never leaves the
+      // server. No PII here.
+      razorpayOrderId:
+        order.paymentMethod === "online" && status === "CREATED"
+          ? order.razorpayOrderId
+          : undefined,
+      key:
+        order.paymentMethod === "online" && status === "CREATED"
+          ? process.env.RAZORPAY_KEY_ID
           : undefined,
       // Show that their reference was received (never the UTR itself).
       utrSubmitted: Boolean(order.utr),

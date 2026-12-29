@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import Razorpay from "razorpay";
 import {
   createOrder,
   updateOrder,
@@ -7,6 +6,7 @@ import {
   countRecentOrdersForPhone,
   type Order,
 } from "@/lib/orders";
+import { getRazorpay, razorpayKeysConfigured } from "@/lib/razorpay";
 
 class LineError extends Error {}
 import { products } from "@/lib/products";
@@ -27,6 +27,12 @@ import { z } from "zod";
 // ORDER CREATION — the server is the ONLY source of truth for prices.
 // The browser sends just product ids + quantities; prices are looked
 // up from products.ts here. Tampered payloads are rejected.
+//
+// PAYMENTS: Razorpay Standard Checkout is the PRIMARY method
+// ("online" — UPI intent + QR + cards + netbanking + wallets, all
+// inside Razorpay's hosted modal, auto-verified server-side).
+// COD remains available. The legacy manual-UPI/UTR path is kept for
+// old cached clients only — the shop UI never offers it anymore.
 // ─────────────────────────────────────────────────────────────────
 
 const CheckoutSchema = z.object({
@@ -46,7 +52,7 @@ const CheckoutSchema = z.object({
     .trim()
     .regex(/^\d{6}$/, "Enter a valid 6-digit pincode"),
   shippingState: z.string().trim().min(2).max(60),
-  paymentMethod: z.enum(["online", "cod", "upi"]).default("upi"),
+  paymentMethod: z.enum(["online", "cod", "upi"]).default("online"),
   // id + quantity ONLY — price/name come from the server catalog.
   items: z
     .array(
@@ -64,22 +70,6 @@ function normalizePhone(p: string): string {
   if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
   if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
   return digits; // 10 digits
-}
-
-function getRazorpay() {
-  const key_id = process.env.RAZORPAY_KEY_ID;
-  const key_secret = process.env.RAZORPAY_KEY_SECRET;
-  if (!key_id || !key_secret) {
-    return null;
-  }
-  if (
-    key_id.includes("YOUR_") ||
-    key_id.includes("rzp_test_YOUR") ||
-    key_secret.includes("YOUR_")
-  ) {
-    return null;
-  }
-  return new Razorpay({ key_id, key_secret });
 }
 
 export async function POST(req: NextRequest) {
@@ -128,6 +118,12 @@ export async function POST(req: NextRequest) {
     });
 
     const totals = computeTotals(resolved, data.paymentMethod);
+    // Cart signature — two different carts that cost the same (2×Ojas
+    // vs 2×Kāru) must never be treated as the same order.
+    const itemsSignature = resolved
+      .map((r) => `${r.id}x${r.quantity}`)
+      .sort()
+      .join("|");
 
     if (totals.total < MIN_ORDER_TOTAL) {
       return NextResponse.json(
@@ -142,16 +138,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ── Duplicate guard (UPI: same unpaid cart re-submitted) ──
+    // ── Online payments need the gateway — fail fast BEFORE creating
+    //    an order that could never be paid. ──
+    if (data.paymentMethod === "online" && !razorpayKeysConfigured()) {
+      console.warn("⚠️ Razorpay keys not set or invalid — online checkout refused.");
+      return NextResponse.json(
+        {
+          error:
+            "Online payments are temporarily unavailable. Please choose Cash on Delivery, or WhatsApp us.",
+        },
+        { status: 503 }
+      );
+    }
+
+    // ── Duplicate guards (double-taps, retries, dismissed modals) ──
+    // Same customer + same cart + still unconfirmed → reuse the
+    // existing order instead of creating a twin. No duplicate
+    // notifications, no orphan orders.
     if (data.paymentMethod === "upi") {
       const dupe = await findRecentDuplicateOrder({
         phone,
         paymentMethod: "upi",
         itemsTotal: totals.itemsTotal,
+        itemsSignature,
       });
       if (dupe) {
-        // Same customer, same cart, still unpaid — return the existing
-        // order instead of creating a twin. No duplicate notifications.
         return NextResponse.json({
           orderId: dupe.id,
           razorpayOrderId: null,
@@ -169,34 +180,97 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ── Create the order ──
-    const order = await createOrder({
-      customerName: data.customerName,
-      customerEmail: data.customerEmail,
-      customerPhone: phone,
-      shippingAddress: data.shippingAddress,
-      shippingCity: data.shippingCity,
-      shippingPincode: data.shippingPincode,
-      shippingState: data.shippingState,
-      items: resolved,
-      paymentMethod: data.paymentMethod,
-    });
+    if (data.paymentMethod === "cod") {
+      const dupe = await findRecentDuplicateOrder({
+        phone,
+        paymentMethod: "cod",
+        itemsTotal: totals.itemsTotal,
+        itemsSignature,
+        statuses: ["CREATED", "CONFIRMED"],
+      });
+      if (dupe) {
+        return NextResponse.json({
+          orderId: dupe.id,
+          razorpayOrderId: null,
+          amount: dupe.amount,
+          itemsTotal: dupe.itemsTotal,
+          shipping: dupe.shipping,
+          codFee: dupe.codFee,
+          currency: "INR",
+          cod: true,
+          key: null,
+          duplicate: true,
+        });
+      }
+    }
 
-    // Persist the computed totals (server-authoritative).
-    await updateOrder(order.id, {
-      amount: totals.total,
-      itemsTotal: totals.itemsTotal,
-      shipping: totals.shipping,
-      codFee: totals.codFee,
-    });
-    const fullOrder: Order = { ...order, ...totals };
+    // Online (Razorpay): reuse a recent unpaid order for this cart —
+    // the customer dismissed the modal, the bank declined, or a
+    // network blip interrupted checkout. They tap Pay Now again, we
+    // hand back the SAME order (and its still-open Razorpay order)
+    // rather than stacking twins.
+    let order: Order | null = null;
+    let reusedOrder = false;
+    if (data.paymentMethod === "online") {
+      const dupe = await findRecentDuplicateOrder({
+        phone,
+        paymentMethod: "online",
+        itemsTotal: totals.itemsTotal,
+        itemsSignature,
+      });
+      if (dupe) {
+        order = dupe;
+        reusedOrder = true;
+        // Refresh contact/shipping details (the customer may have
+        // edited the form between attempts) + server-authoritative totals.
+        const refreshed = await updateOrder(order.id, {
+          customerName: data.customerName,
+          customerEmail: data.customerEmail.toLowerCase(),
+          customerPhone: phone,
+          shippingAddress: data.shippingAddress,
+          shippingCity: data.shippingCity,
+          shippingPincode: data.shippingPincode,
+          shippingState: data.shippingState,
+          amount: totals.total,
+          itemsTotal: totals.itemsTotal,
+          shipping: totals.shipping,
+          codFee: 0,
+        });
+        if (refreshed) order = refreshed;
+        console.log(`♻️ Reusing unpaid order ${order.id} for ${data.customerName} (retry)`);
+      }
+    }
+
+    // ── Create the order (only when there is nothing to reuse) ──
+    if (!order) {
+      order = await createOrder({
+        customerName: data.customerName,
+        customerEmail: data.customerEmail,
+        customerPhone: phone,
+        shippingAddress: data.shippingAddress,
+        shippingCity: data.shippingCity,
+        shippingPincode: data.shippingPincode,
+        shippingState: data.shippingState,
+        items: resolved,
+        paymentMethod: data.paymentMethod,
+      });
+
+      // Persist the computed totals (server-authoritative).
+      await updateOrder(order.id, {
+        amount: totals.total,
+        itemsTotal: totals.itemsTotal,
+        shipping: totals.shipping,
+        codFee: totals.codFee,
+      });
+    }
+    const fullOrder: Order = { ...order!, ...totals, status: order!.status };
 
     // Keep the customer's account profile fresh (prefill next time).
     touchCustomerProfile(data.customerEmail, data.customerName, phone).catch(() => {});
 
     // ── COD: confirmed immediately (paid on delivery) ──
     if (data.paymentMethod === "cod") {
-      await updateOrder(order.id, {
+      await updateOrder(fullOrder.id, {
         status: "CONFIRMED",
       });
       fullOrder.status = "CONFIRMED";
@@ -206,7 +280,7 @@ export async function POST(req: NextRequest) {
         notifyCustomer(fullOrder, "order_confirmed_cod"),
       ]);
       return NextResponse.json({
-        orderId: order.id,
+        orderId: fullOrder.id,
         razorpayOrderId: null,
         amount: totals.total,
         itemsTotal: totals.itemsTotal,
@@ -218,12 +292,14 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // ── Manual UPI: order stays CREATED until the founder verifies
-    //    the payment. Nothing is marked paid here — ever. ──
+    // ── Manual UPI (legacy, kept for old cached clients only — the
+    //    shop UI no longer offers this): order stays CREATED until
+    //    the founder verifies the payment. Nothing is marked paid
+    //    here — ever. ──
     if (data.paymentMethod === "upi") {
       await notifyFounder(fullOrder, "new_order");
       return NextResponse.json({
-        orderId: order.id,
+        orderId: fullOrder.id,
         razorpayOrderId: null,
         amount: totals.total,
         itemsTotal: totals.itemsTotal,
@@ -237,62 +313,65 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // ── Online (Razorpay) ──
-    await notifyFounder(fullOrder, "new_order");
-
-    const razorpay = getRazorpay();
-    if (!razorpay) {
-      console.warn("⚠️ Razorpay keys not set or invalid.");
-      return NextResponse.json(
-        {
-          error:
-            "Card payments are temporarily unavailable. Please choose UPI or COD.",
-        },
-        { status: 503 }
-      );
+    // ── Online (Razorpay — PRIMARY) ──
+    // UPI intent + QR + cards + netbanking + wallets, all inside the
+    // hosted Standard Checkout modal; verification happens server-side
+    // in /api/checkout/verify + the payment.captured webhook.
+    if (!reusedOrder) {
+      // Founder ping only for genuinely new orders (not retries).
+      await notifyFounder(fullOrder, "new_order");
     }
 
-    let razorpayOrder;
-    try {
-      razorpayOrder = await razorpay.orders.create({
-        amount: totals.total,
-        currency: "INR",
-        receipt: order.id,
-        notes: {
-          customerName: data.customerName,
-          customerEmail: data.customerEmail,
-          customerPhone: phone,
-          paymentMethod: data.paymentMethod,
-        },
-      });
-    } catch (rpError: any) {
-      console.error("❌ Razorpay API error:", JSON.stringify(rpError, null, 2));
-      const errMsg =
-        rpError?.error?.description ||
-        rpError?.message ||
-        "Razorpay API call failed";
-      return NextResponse.json(
-        {
-          error: "Payment gateway error: " + errMsg,
-          details: rpError?.error || rpError,
-        },
-        { status: 502 }
-      );
-    }
+    const razorpay = getRazorpay()!;
 
-    await updateOrder(order.id, {
-      razorpayOrderId: razorpayOrder.id,
-    });
+    // Reuse the still-open Razorpay order when it exists (retry after
+    // dismissal/decline); create one otherwise. Razorpay orders stay
+    // payable until captured, so the same order id is safe to retry.
+    let razorpayOrderId = fullOrder.razorpayOrderId || null;
+    if (!razorpayOrderId) {
+      try {
+        const razorpayOrder = await razorpay.orders.create({
+          amount: totals.total,
+          currency: "INR",
+          receipt: fullOrder.id,
+          notes: {
+            customerName: data.customerName,
+            customerEmail: data.customerEmail,
+            customerPhone: phone,
+            paymentMethod: data.paymentMethod,
+          },
+        });
+        razorpayOrderId = razorpayOrder.id;
+        await updateOrder(fullOrder.id, { razorpayOrderId });
+      } catch (rpError: any) {
+        console.error("❌ Razorpay API error:", JSON.stringify(rpError, null, 2));
+        const errMsg =
+          rpError?.error?.description ||
+          rpError?.message ||
+          "Razorpay API call failed";
+        // The order stays CREATED — the customer can tap Pay Now again
+        // and we'll retry the gateway on the same order.
+        return NextResponse.json(
+          {
+            error:
+              "Couldn't reach the payment gateway. Please tap Pay Now again in a moment — your order is saved.",
+            details: rpError?.error || rpError?.description || errMsg,
+          },
+          { status: 502 }
+        );
+      }
+    }
 
     return NextResponse.json({
-      orderId: order.id,
-      razorpayOrderId: razorpayOrder.id,
+      orderId: fullOrder.id,
+      razorpayOrderId,
       amount: totals.total,
       itemsTotal: totals.itemsTotal,
       shipping: totals.shipping,
       codFee: totals.codFee,
       currency: "INR",
       key: process.env.RAZORPAY_KEY_ID,
+      duplicate: reusedOrder,
     });
   } catch (e: any) {
     if (e instanceof LineError) {

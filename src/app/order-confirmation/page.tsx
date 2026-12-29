@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { UpiPaymentPanel } from "@/components/upi-payment-panel";
 import { customerJourney, type OrderStatus } from "@/lib/order-state";
 import {
   Check,
@@ -16,7 +15,10 @@ import {
   Truck,
   Sparkles,
   AlertCircle,
+  Loader2,
+  Lock,
 } from "lucide-react";
+import { toast } from "sonner";
 
 interface OrderInfo {
   id: string;
@@ -34,6 +36,9 @@ interface OrderInfo {
   upiId?: string;
   upiPayee?: string;
   utrSubmitted?: boolean;
+  // Razorpay repayment — present only on unpaid online orders.
+  razorpayOrderId?: string;
+  key?: string;
 }
 
 // Blinkit-style live tracking: the page polls the order every 10
@@ -49,6 +54,7 @@ function OrderConfirmationContent() {
   const orderId = searchParams.get("id");
   const [order, setOrder] = useState<OrderInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [paying, setPaying] = useState(false);
 
   useEffect(() => {
     if (!orderId) {
@@ -81,6 +87,78 @@ function OrderConfirmationContent() {
       clearInterval(timer);
     };
   }, [orderId]);
+
+  // ── Complete payment (unpaid online order) ──
+  // Reopens Razorpay's hosted checkout with the SAME still-open
+  // Razorpay order — no new order, no double charge. On success the
+  // server verifies (signature + gateway status) and the poll flips
+  // this page to "Payment received" automatically.
+  function payNow() {
+    if (!order?.razorpayOrderId || !order?.key || paying) return;
+    setPaying(true);
+    try {
+      const rzp = (window as any).Razorpay({
+        key: order.key,
+        amount: order.amount,
+        currency: "INR",
+        name: "HAIR LAB.",
+        description: "Ancient Luxury, Handcrafted",
+        image: "/logo.png",
+        order_id: order.razorpayOrderId,
+        notes: { internalOrderId: order.id },
+        theme: { color: "#1A3D2A" },
+        handler: async (response: any) => {
+          try {
+            const verifyRes = await fetch("/api/checkout/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                orderId: order.id,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+                paymentMethod: "online",
+              }),
+            });
+            if (!verifyRes.ok) {
+              const err = await verifyRes.json().catch(() => ({}));
+              throw new Error(err.error || "Payment verification failed");
+            }
+            toast.success("Payment successful!");
+            // Instant refresh — the poll catches up anyway.
+            fetch(`/api/orders/${order.id}`, { cache: "no-store" })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => d && setOrder(d))
+              .catch(() => {});
+          } catch (e: any) {
+            toast.error(
+              e.message ||
+                "We couldn't verify this payment. If money left your account it is safe — WhatsApp us."
+            );
+          } finally {
+            setPaying(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setPaying(false);
+            toast.info("Payment window closed — your order is saved. Tap Pay now whenever you're ready.");
+          },
+        },
+      });
+      rzp.on?.("payment.failed", (resp: any) => {
+        setPaying(false);
+        toast.error(
+          resp?.error?.description ||
+            "The payment didn't go through. You can try again — no money was taken."
+        );
+      });
+      rzp.open();
+    } catch {
+      setPaying(false);
+      toast.error("Couldn't open the payment window. Please try again.");
+    }
+  }
 
   if (loading) {
     return (
@@ -164,13 +242,14 @@ function OrderConfirmationContent() {
       ? Clock
       : Check;
 
-  // "Complete payment" — only for unpaid UPI orders (CREATED). The
-  // panel offers QR + UPI apps + UTR submission. Customers who
-  // submitted already (PENDING_CONFIRMATION) see the verifying state.
-  const showPaymentPanel =
-    order.paymentMethod === "upi" &&
+  // "Complete payment" — only for unpaid ONLINE orders (CREATED):
+  // the customer dismissed the checkout modal, the bank declined, or
+  // they came back from the emailed link. One tap reopens Razorpay.
+  const showPayNow =
+    order.paymentMethod === "online" &&
     order.status === "CREATED" &&
-    Boolean(order.upiId);
+    Boolean(order.razorpayOrderId) &&
+    Boolean(order.key);
 
   return (
     <div className="min-h-screen bg-[#F4ECD8] flex items-center justify-center px-5 py-12">
@@ -194,9 +273,13 @@ function OrderConfirmationContent() {
             {journey.banner === "verifying" &&
               "We've received your payment reference. Once we match it to a credit in our account, your order is confirmed and hand-blending begins — usually within a few hours. This page updates live."}
             {journey.banner === "incomplete" &&
-              "Your order is saved. Complete your UPI payment below — unpaid orders auto-cancel after 30 minutes. This page updates live."}
+              (isCod
+                ? "Your order is saved. This page updates live."
+                : order.paymentMethod === "upi"
+                  ? "Your order is saved but payment is still pending. WhatsApp us and we'll help you complete it — this page updates live."
+                  : "Your order is saved — one tap below completes your payment. Unpaid orders auto-cancel after 30 minutes. This page updates live.")}
             {journey.banner === "issue" &&
-              "We couldn't match this payment in our UPI account. If you've already paid, WhatsApp us with your order ID — we'll sort it out right away."}
+              "We couldn't match this payment in our account. If you've already paid, WhatsApp us with your order ID — we'll sort it out right away."}
             {journey.banner === "failed" &&
               "This order auto-cancelled because payment was never completed. Place a fresh order anytime — we kept nothing."}
             {journey.banner === "cod" &&
@@ -208,27 +291,39 @@ function OrderConfirmationContent() {
           </p>
         </div>
 
-        {/* Complete payment panel — unpaid UPI orders */}
-        {showPaymentPanel && (
+        {/* Complete payment — unpaid online orders. One tap reopens
+            the Razorpay checkout (UPI / card / netbanking) with the
+            same saved order; verification flips this page green. */}
+        {showPayNow && (
           <div className="bg-[#1A3D2A] rounded-lg p-4 sm:p-5 mb-6">
-            <p className="text-[10px] tracking-[0.3em] uppercase text-[#B8860B] mb-3 text-center">
+            <p className="text-[10px] tracking-[0.3em] uppercase text-[#B8860B] mb-2 text-center">
               Complete your payment
             </p>
-            <UpiPaymentPanel
-              orderId={order.id}
-              upiId={order.upiId!}
-              upiPayee={order.upiPayee || "HAIR LAB."}
-              amount={order.amount}
-              onSubmitted={() => {
-                // Refetch immediately — the poll catches up anyway,
-                // but instant feedback feels better.
-                fetch(`/api/orders/${orderId}`, { cache: "no-store" })
-                  .then((r) => (r.ok ? r.json() : null))
-                  .then((d) => d && setOrder(d))
-                  .catch(() => {});
-              }}
-              compact
-            />
+            <p className="text-[11px] text-[#F4ECD8]/70 text-center mb-4 leading-relaxed">
+              UPI, cards, netbanking &amp; wallets — secure Razorpay checkout,
+              verified instantly. On mobile your UPI app opens with the amount
+              filled in; on desktop you can scan the QR.
+            </p>
+            <Button
+              onClick={payNow}
+              disabled={paying}
+              className="w-full bg-[#B8860B] hover:bg-[#8C6708] text-[#F4ECD8] rounded-full py-5 text-[11px] tracking-[0.2em] uppercase"
+            >
+              {paying ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Opening secure checkout…
+                </>
+              ) : (
+                <>
+                  <Lock className="mr-2 h-4 w-4" />
+                  Pay ₹{(order.amount / 100).toFixed(0)} now
+                </>
+              )}
+            </Button>
+            <p className="text-[10px] text-[#F4ECD8]/50 text-center mt-3">
+              Order {order.id} · unpaid orders auto-cancel after 30 minutes
+            </p>
           </div>
         )}
 

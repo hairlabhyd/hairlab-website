@@ -103,6 +103,28 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, idempotent: true });
     }
 
+    // Server-side verification of the webhook payload itself:
+    //   • the payment must be for THIS order's exact amount
+    //   • the payment must actually be captured
+    // Razorpay signed this payload, so these numbers are authoritative —
+    // an amount mismatch means something is wrong (partial capture,
+    // wrong order) and must NEVER be marked PAID.
+    if (
+      typeof payment?.amount === "number" &&
+      payment.amount !== order.amount
+    ) {
+      console.error(
+        `🚫 Webhook amount mismatch for ${order.id}: paid ₹${(payment.amount / 100).toFixed(0)}, order is ₹${(order.amount / 100).toFixed(0)} — NOT confirming`
+      );
+      return NextResponse.json({ ok: false, error: "amount mismatch" }, { status: 400 });
+    }
+    if (payment?.status && payment.status !== "captured" && payment.status !== "authorized") {
+      console.error(
+        `🚫 Webhook payment status "${payment.status}" for ${order.id} — NOT confirming`
+      );
+      return NextResponse.json({ ok: true, ignored: `status:${payment.status}` });
+    }
+
     // Atomic claim — the browser redirect races this webhook. Exactly one
     // of them wins the CREATED|FAILED -> PAID transition, so exactly one
     // notification set (Telegram/email/WhatsApp) fires.

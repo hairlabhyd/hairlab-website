@@ -266,29 +266,42 @@ export async function listOrders(
   return rows.map(toOrder);
 }
 
-// Duplicate-order guard: an unpaid UPI order for the same phone with
-// the same item total created in the last 10 minutes is returned as-is
-// instead of creating a twin (double-taps, retries, browser refreshes).
+// Duplicate-order guard: an unpaid order for the same phone with the
+// same cart created in the last 10 minutes is returned as-is instead
+// of creating a twin (double-taps, retries, browser refreshes,
+// dismissed payment modals). Matching uses BOTH the item total and an
+// items signature ("id x qty" per line) so two different carts that
+// happen to cost the same (2×Ojas vs 2×Kāru) are never confused.
 export async function findRecentDuplicateOrder(opts: {
   phone: string;
   paymentMethod: PaymentMethod;
   itemsTotal: number;
+  itemsSignature?: string; // sorted "idxqty|idxqty" — when provided, carts must match exactly
   withinMs?: number;
+  statuses?: OrderStatus[];
 }): Promise<Order | undefined> {
   const db = await getDb();
   const since = new Date(Date.now() - (opts.withinMs ?? 10 * 60 * 1000));
-  const rows = await db.order.findMany({
+  let rows = await db.order.findMany({
     where: {
       customerPhone: opts.phone,
       paymentMethod: opts.paymentMethod,
-      status: "CREATED",
+      status: { in: opts.statuses ?? ["CREATED"] },
       itemsTotal: opts.itemsTotal,
       createdAt: { gte: since },
     },
     orderBy: { createdAt: "desc" },
-    take: 1,
+    take: 5,
     include: { items: true },
   });
+  if (opts.itemsSignature) {
+    const sig = (items: { productId: string; quantity: number }[]) =>
+      items
+        .map((i) => `${i.productId}x${i.quantity}`)
+        .sort()
+        .join("|");
+    rows = rows.filter((r: any) => sig(r.items || []) === opts.itemsSignature);
+  }
   return rows[0] ? toOrder(rows[0]) : undefined;
 }
 

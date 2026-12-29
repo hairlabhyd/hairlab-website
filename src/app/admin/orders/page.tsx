@@ -492,9 +492,9 @@ export default function AdminOrdersPage() {
             <div className="grid gap-2.5 text-[11px] mt-4">
               <StatusRow
                 ok={settings.upi.configured}
-                label="Direct UPI — customer payments go to:"
+                label="Direct UPI (legacy) — only relevant for old orders; new checkouts pay via Razorpay"
                 hint={settings.upi.vpa}
-                fix="Check this is YOUR UPI ID. Wrong? Type the right one below and press Save."
+                fix="No action needed — Razorpay handles all online payments now. This UPI ID only matters if you re-enable the legacy direct-UPI flow."
               />
               <div className="flex gap-2 ml-3.5">
                 <input
@@ -545,8 +545,8 @@ export default function AdminOrdersPage() {
               />
               <StatusRow
                 ok={settings.razorpay.configured}
-                label="Razorpay — optional cards & wallets path"
-                fix="Vercel → Environment Variables → add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET."
+                label="Razorpay — primary payment gateway (UPI, cards, netbanking, wallets)"
+                fix="Vercel → Environment Variables → add RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET (the Key ID is public, the Key Secret stays server-side)."
               />
               <StatusRow
                 ok={settings.email.configured}
