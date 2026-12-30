@@ -123,18 +123,28 @@ export function AdminModal() {
     }
   }
 
-  function handleAuth() {
+  async function handleAuth() {
     if (!passcode) {
       toast.error("Enter your passcode");
       return;
     }
-    if (passcode !== "hairlab2026" && passcode !== (process.env.NEXT_PUBLIC_ADMIN_PASSCODE || "hairlab2026")) {
-      toast.error("Wrong passcode");
-      return;
+    // SECURITY: the passcode is validated ONLY on the server — never
+    // hardcode a value here (client code is public in the JS bundle).
+    try {
+      const res = await fetch("/api/admin/settings", {
+        headers: { "x-admin-passcode": passcode },
+      });
+      if (res.status === 401) {
+        toast.error("Wrong passcode");
+        return;
+      }
+      if (!res.ok) throw new Error("check failed");
+      setAuthed(true);
+      fetchProducts();
+      toast.success("Welcome back, Sruwa 🍃");
+    } catch {
+      toast.error("Could not verify the passcode — check your connection and try again");
     }
-    setAuthed(true);
-    fetchProducts();
-    toast.success("Welcome back, Sruwa 🍃");
   }
 
   function startEdit(p: Product) {
@@ -329,7 +339,7 @@ export function AdminModal() {
               Enter your passcode
             </p>
             <p className="text-xs text-[#2C2416]/60 mt-2 text-center max-w-xs">
-              This panel is only for Sruwa. Default passcode: <code className="bg-[#2C2416]/8 px-1.5 py-0.5 rounded text-[10px]">hairlab2026</code>
+              This panel is only for Sruwa. Enter your founder passcode.
             </p>
             <Input
               type="password"

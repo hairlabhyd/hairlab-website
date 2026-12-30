@@ -9,22 +9,16 @@ import {
   type Order,
 } from "@/lib/orders";
 import { notifyFounder, notifyCustomer, listNotificationLogs } from "@/lib/notify";
+import { isAdminRequest } from "@/lib/admin-auth";
 import type { OrderStatus } from "@/lib/order-state";
 
 // ─────────────────────────────────────────────────────────────────
-// FOUNDER DASHBOARD API — passcode-gated (same passcode as the
-// existing admin modal). Actions are guarded by the order state
+// FOUNDER DASHBOARD API — passcode-gated (server-side only, via
+// @/lib/admin-auth). Actions are guarded by the order state
 // machine: statuses can never skip or go backwards.
 // ─────────────────────────────────────────────────────────────────
 
-function isAuthorized(req: NextRequest): boolean {
-  const provided = req.headers.get("x-admin-passcode") || "";
-  const expected =
-    process.env.ADMIN_PASSCODE ||
-    process.env.NEXT_PUBLIC_ADMIN_PASSCODE ||
-    "hairlab2026";
-  return provided.length > 0 && provided === expected;
-}
+const isAuthorized = isAdminRequest;
 
 // GET ?view=attention | all | <STATUS> — attention is the default
 // dashboard: everything that needs the founder's hands right now.

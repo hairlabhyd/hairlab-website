@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isValidAdminPasscode } from "@/lib/admin-auth";
 import { products as currentProducts } from "@/lib/products";
 import { z } from "zod";
 
@@ -30,7 +31,6 @@ const CommitSchema = z.object({
   }),
 });
 
-const ADMIN_PASSCODE = process.env.ADMIN_PASSCODE || "hairlab2026";
 
 function generateProductsFile(products: any[]): string {
   const productStrings = products.map((p) => `  {
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
 
     const { githubToken, passcode, action, product } = parsed.data;
 
-    if (passcode !== ADMIN_PASSCODE) {
+    if (!isValidAdminPasscode(passcode)) {
       return NextResponse.json({ error: "Invalid passcode" }, { status: 401 });
     }
 

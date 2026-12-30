@@ -60,3 +60,6 @@ server.log
 /db/*.db
 /db/*.db-journal
 tool-results/
+
+# prisma generated postgres client (regenerated on build)
+src/generated/

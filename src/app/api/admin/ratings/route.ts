@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { listAllRatings, deleteRating } from "@/lib/ratings-store";
+import { isAdminRequest } from "@/lib/admin-auth";
 
 // ─────────────────────────────────────────────────────────────────
 // FOUNDER RATINGS PANEL — view + manage. There is NO approval queue:
@@ -10,14 +11,7 @@ import { listAllRatings, deleteRating } from "@/lib/ratings-store";
 
 export const runtime = "nodejs";
 
-function isAuthorized(req: NextRequest): boolean {
-  const provided = req.headers.get("x-admin-passcode") || "";
-  const expected =
-    process.env.ADMIN_PASSCODE ||
-    process.env.NEXT_PUBLIC_ADMIN_PASSCODE ||
-    "hairlab2026";
-  return provided.length > 0 && provided === expected;
-}
+const isAuthorized = isAdminRequest;
 
 export async function GET(req: NextRequest) {
   if (!isAuthorized(req)) {

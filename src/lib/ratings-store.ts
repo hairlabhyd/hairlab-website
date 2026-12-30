@@ -10,20 +10,22 @@
 //   • The founder only VIEWS ratings (and can delete an abusive one).
 //
 // Storage layers:
-//   1. Local DB (per-instance SQLite) — always written first, makes
-//      the customer's save instant.
+//   1. Local DB — always written first, makes the customer's save
+//      instant. When the hosted Postgres is connected (Vercel →
+//      Storage), this IS the permanent store and ratings are fully
+//      durable.
 //   2. Durable mirror (Vercel Blob, when BLOB_READ_WRITE_TOKEN is
-//      configured) — the cross-instance source of truth. Ratings are
-//      small JSON documents merged by stable id ("<slug>:<deviceId>"),
-//      so merges are idempotent and instance rotation loses nothing.
+//      configured) — a secondary cross-instance store for the
+//      pre-Postgres era. Ratings are small JSON documents merged by
+//      stable id ("<slug>:<deviceId>"), so merges are idempotent.
 //      Tombstones keep admin deletions sticky across merges.
 //
-// Until the Blob store is connected, ratings live per-instance: they
-// work, but different serverless instances can briefly disagree and a
-// recycled instance forgets. /admin shows the connection status.
+// Durability today: Postgres (preferred) or Blob (secondary). Until
+// one is connected, ratings live per-instance: they work, but a
+// recycled instance can forget them. /admin shows the status.
 // ─────────────────────────────────────────────────────────────────
 
-import { getDb } from "./db";
+import { getDb, usingPostgres } from "./db";
 import { products } from "./products";
 
 export interface RatingRow {
@@ -238,7 +240,7 @@ export async function listAllRatings(): Promise<{
       ...r,
       product: products.find((p) => p.slug === r.slug)?.name || r.slug,
     })),
-    durable: ratingsDurableConfigured(),
+    durable: usingPostgres() || ratingsDurableConfigured(),
   };
 }
 

@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { isValidAdminPasscode } from "@/lib/admin-auth";
 import { z } from "zod";
-
-const ADMIN_PASSCODE = process.env.ADMIN_PASSCODE || "hairlab2026";
 
 const UpdateSchema = z.object({
   passcode: z.string(),
@@ -35,7 +34,7 @@ export async function PUT(
     }
 
     const data = parsed.data;
-    if (data.passcode !== ADMIN_PASSCODE) {
+    if (!isValidAdminPasscode(data.passcode)) {
       return NextResponse.json(
         { error: "Invalid passcode" },
         { status: 401 }
@@ -72,7 +71,7 @@ export async function DELETE(
     const url = new URL(req.url);
     const passcode = url.searchParams.get("passcode");
 
-    if (passcode !== ADMIN_PASSCODE) {
+    if (!isValidAdminPasscode(passcode)) {
       return NextResponse.json(
         { error: "Invalid passcode" },
         { status: 401 }

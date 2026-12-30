@@ -183,6 +183,84 @@ export function RatingStars({
   );
 }
 
+// ── Product card: interactive stars + average + count ───────────
+// The founder's requirement: customers SEE and TAP the 1–5 stars
+// directly on the product card in the shop grid — before ever
+// opening a product page. Tap a star → saved instantly (same
+// automatic system; no submit, no text, no approval). Shows the
+// live average + count beside the stars; when nobody has rated
+// yet it invites the first tap. Add / View buttons are untouched.
+export function CardRatingStars({ slug }: { slug: string }) {
+  const { ratings, mine, rate, ready } = useContext(RatingsContext);
+  const [hover, setHover] = useState(0);
+  const s = ratings[slug];
+  const count = s?.count || 0;
+  const avg = s?.average || 0;
+  const myRating = mine[slug] || 0;
+  // What fills the stars: hover preview → the customer's own rating
+  // → the community average → nothing yet.
+  const shown = hover || myRating || 0;
+
+  const label = (() => {
+    if (myRating && count > 0)
+      return (
+        <>
+          <span className="font-medium text-[#2C2416]">{avg.toFixed(1)}</span>
+          <span className="text-[#2C2416]/50"> ({count}) · yours</span>
+        </>
+      );
+    if (myRating) return <span className="text-[#5C6B3A]">your rating</span>;
+    if (count > 0)
+      return (
+        <>
+          <span className="font-medium text-[#2C2416]">{avg.toFixed(1)}</span>
+          <span className="text-[#2C2416]/50"> ({count})</span>
+        </>
+      );
+    return <span className="text-[#2C2416]/45">Tap a star to rate</span>;
+  })();
+
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      <div
+        className="flex items-center"
+        role="radiogroup"
+        aria-label={`Rate ${slug}: ${count > 0 ? `currently ${avg.toFixed(1)} from ${count} ratings` : "no ratings yet"}`}
+      >
+        {[1, 2, 3, 4, 5].map((star) => {
+          const filled =
+            shown > 0 ? shown >= star : count > 0 && avg >= star - 0.5;
+          return (
+            <button
+              key={star}
+              type="button"
+              role="radio"
+              aria-label={`${star} star${star > 1 ? "s" : ""}`}
+              aria-checked={myRating === star}
+              disabled={!ready}
+              onMouseEnter={() => setHover(star)}
+              onMouseLeave={() => setHover(0)}
+              onClick={() => void rate(slug, star)}
+              className="p-1 -m-0.5 transition-transform hover:scale-125 active:scale-90 focus:outline-none focus-visible:ring-1 focus-visible:ring-[#B8860B] rounded-full disabled:opacity-40"
+            >
+              <Star
+                className={`h-4 w-4 transition-colors ${
+                  filled
+                    ? "fill-[#B8860B] text-[#B8860B]"
+                    : "fill-transparent text-[#2C2416]/30 hover:text-[#B8860B]/70"
+                }`}
+              />
+            </button>
+          );
+        })}
+      </div>
+      <span className="text-[11px] leading-none" aria-live="polite">
+        {label}
+      </span>
+    </div>
+  );
+}
+
 // ── Interactive: tap a star → saved instantly ─────────────────────
 
 export function RateThisProduct({ slug }: { slug: string }) {

@@ -4,8 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000 2>&1 | tee dev.log",
-    "build": "prisma generate && next build",
-    "postinstall": "prisma generate",
+    "build": "prisma generate --schema prisma/schema.prisma && prisma generate --schema prisma/schema-postgres.prisma && next build",
+    "postinstall": "prisma generate --schema prisma/schema.prisma && prisma generate --schema prisma/schema-postgres.prisma",
+    "db:push:pg": "prisma db push --schema prisma/schema-postgres.prisma",
     "start": "next start",
     "lint": "eslint ."
   },

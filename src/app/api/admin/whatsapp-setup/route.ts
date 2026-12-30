@@ -4,6 +4,7 @@ import {
   setSetting,
   SETTING_KEYS,
 } from "@/lib/settings";
+import { isAdminRequest } from "@/lib/admin-auth";
 
 // ─────────────────────────────────────────────────────────────────
 // WhatsApp auto-setup — the founder pastes ONE token, we do the rest.
@@ -20,14 +21,7 @@ import {
 
 const GRAPH_VERSION = "v21.0";
 
-function isAuthorized(req: NextRequest): boolean {
-  const provided = req.headers.get("x-admin-passcode") || "";
-  const expected =
-    process.env.ADMIN_PASSCODE ||
-    process.env.NEXT_PUBLIC_ADMIN_PASSCODE ||
-    "hairlab2026";
-  return provided.length > 0 && provided === expected;
-}
+const isAuthorized = isAdminRequest;
 
 // The five utility templates lib/notify.ts sends. Names, category and
 // parameter order MUST stay in sync with notifyCustomerWhatsApp().

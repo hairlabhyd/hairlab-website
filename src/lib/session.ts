@@ -9,12 +9,13 @@
 // instance recycling because verification is stateless.
 //
 // Recommended (optional) env var: SESSION_SECRET. Falls back to a
-// value derived from the admin passcode, which only the founder
-// knows — but set SESSION_SECRET in Vercel for the strongest setup.
+// value derived from the admin passcode (see @/lib/admin-auth) —
+// but set SESSION_SECRET in Vercel for the strongest setup.
 // ─────────────────────────────────────────────────────────────────
 
 import crypto from "crypto";
 import { cookies } from "next/headers";
+import { adminPasscode } from "./admin-auth";
 
 export const SESSION_COOKIE = "hl_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -29,7 +30,7 @@ export interface CustomerSession {
 function sessionSecret(): string {
   return (
     process.env.SESSION_SECRET ||
-    `hl_${process.env.ADMIN_PASSCODE || "hairlab2026"}_session_signing_key`
+    `hl_${adminPasscode()}_session_signing_key`
   );
 }
 

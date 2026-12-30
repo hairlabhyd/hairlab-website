@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { reviews as currentReviews, type Review } from "@/lib/reviews";
+import { isAdminRequest } from "@/lib/admin-auth";
 
 // Founder-only review moderation. GET lists the pending queue; POST either
 // publishes a review (commits src/lib/reviews.ts via the GitHub API — same
@@ -12,14 +13,7 @@ const REPO_OWNER = "hairlabhyd";
 const REPO_NAME = "hairlab-website";
 const REVIEWS_FILE = "src/lib/reviews.ts";
 
-function isAuthorized(req: NextRequest): boolean {
-  const provided = req.headers.get("x-admin-passcode") || "";
-  const expected =
-    process.env.ADMIN_PASSCODE ||
-    process.env.NEXT_PUBLIC_ADMIN_PASSCODE ||
-    "hairlab2026";
-  return provided.length > 0 && provided === expected;
-}
+const isAuthorized = isAdminRequest;
 
 const ActionSchema = z.object({
   action: z.enum(["publish", "delete"]),

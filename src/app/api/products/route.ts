@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { products } from "@/lib/products";
+import { isAdminRequest } from "@/lib/admin-auth";
 import { z } from "zod";
 
 // GET returns the live catalog for the storefront. Hidden products
@@ -8,9 +9,7 @@ import { z } from "zod";
 export async function GET(req: NextRequest) {
   try {
     const showAll =
-      req.nextUrl.searchParams.get("all") === "1" &&
-      req.headers.get("x-admin-passcode") ===
-        (process.env.ADMIN_PASSCODE || "hairlab2026");
+      req.nextUrl.searchParams.get("all") === "1" && isAdminRequest(req);
 
     const visible = showAll ? products : products.filter((p) => !p.hidden);
     return NextResponse.json({ products: visible });

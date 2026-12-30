@@ -1,0 +1,163 @@
+// ─────────────────────────────────────────────────────────────────
+// POSTGRES SCHEMA — the permanent business database.
+//
+// Identical models to schema.prisma (SQLite), but targeting the
+// hosted Postgres (Vercel Postgres / Neon) that the founder connects
+// in the Vercel dashboard. When DATABASE_URL (or POSTGRES_PRISMA_URL)
+// points at Postgres, src/lib/db.ts instantiates THIS client and
+// every business record — orders, payments, customers, addresses,
+// ratings, settings, OTPs, notification logs — becomes durable
+// across deployments and serverless instance recycling.
+//
+// Until the hosted DB is connected, the app keeps running on the
+// per-instance SQLite fallback (schema.prisma) so nothing breaks.
+//
+// binaryTargets: Vercel serverless (Amazon Linux, OpenSSL 3) plus the
+// local native build for development.
+// ─────────────────────────────────────────────────────────────────
+
+generator client {
+  provider      = "prisma-client-js"
+  output        = "../src/generated/pg"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Product {
+  id          String      @id @default(cuid())
+  slug        String      @unique
+  name        String
+  subtitle    String
+  description String
+  price       Int // in paise (₹1 = 100 paise)
+  volume      String
+  image       String
+  tagline     String?
+  nights      Int?
+  accentFrom  String
+  accentTo    String
+  ingredients String // JSON array as string
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  orderItems  OrderItem[]
+}
+
+model Order {
+  id                 String       @id @default(cuid())
+  razorpayOrderId    String?
+  razorpayPaymentId  String?
+  razorpaySignature  String?
+  customerName       String
+  customerEmail      String
+  customerPhone      String
+  shippingAddress    String
+  shippingCity       String
+  shippingPincode    String
+  shippingState      String
+  amount             Int // in paise
+  itemsTotal         Int          @default(0)
+  shipping           Int          @default(0)
+  codFee             Int          @default(0)
+  currency           String       @default("INR")
+  paymentMethod      String       @default("online") // online | cod | upi
+  utr                String? // UPI transaction reference (for manual UPI orders)
+  status             String       @default("CREATED") // CREATED | PAID | FAILED | PENDING_CONFIRMATION | CONFIRMED
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  items              OrderItem[]
+}
+
+model OrderItem {
+  id        String   @id @default(cuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id])
+  name      String
+  price     Int
+  quantity  Int
+  createdAt DateTime @default(now())
+}
+
+// OTP codes for email verification during checkout — in Postgres
+// these survive instance rotation, so OTP login works on ANY
+// serverless instance.
+model Otp {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  code         String
+  attempts     Int       @default(0)
+  verified     Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime
+  lastFailedAt DateTime?
+}
+
+// Founder-editable runtime settings.
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model Review {
+  id          String   @id
+  productSlug String
+  name        String
+  rating      Int
+  text        String?
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+// Instant star ratings — durable in Postgres.
+model Rating {
+  id          String   @id // "<slug>:<deviceId>"
+  productSlug String
+  rating      Int // 1-5
+  deviceId    String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([productSlug, deviceId])
+}
+
+model Customer {
+  id        String    @id
+  email     String    @unique
+  name      String    @default("")
+  phone     String    @default("")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  addresses Address[]
+}
+
+model Address {
+  id           String   @id
+  customerId   String
+  customer     Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  label        String   @default("Home")
+  customerName String
+  phone        String
+  address      String
+  city         String
+  pincode      String
+  state        String
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+model NotificationLog {
+  id        String   @id
+  orderId   String?
+  channel   String // email-founder | email-customer | telegram | whatsapp
+  event     String
+  recipient String
+  sent      Boolean  @default(false)
+  error     String?
+  createdAt DateTime @default(now())
+}

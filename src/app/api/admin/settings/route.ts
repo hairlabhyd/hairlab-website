@@ -7,18 +7,14 @@ import {
   setSetting,
   SETTING_KEYS,
 } from "@/lib/settings";
+import { isAdminRequest } from "@/lib/admin-auth";
+import { usingPostgres } from "@/lib/db";
+import { ratingsDurableConfigured } from "@/lib/ratings-store";
 
 // Founder-only settings: read the system status AND save settings from the
 // /admin panel — no Vercel dashboard needed. The founder pastes the WhatsApp
 // token in a form; env vars, when present, still take priority.
-function isAuthorized(req: NextRequest): boolean {
-  const provided = req.headers.get("x-admin-passcode") || "";
-  const expected =
-    process.env.ADMIN_PASSCODE ||
-    process.env.NEXT_PUBLIC_ADMIN_PASSCODE ||
-    "hairlab2026";
-  return provided.length > 0 && provided === expected;
-}
+const isAuthorized = isAdminRequest;
 
 export async function GET(req: NextRequest) {
   if (!isAuthorized(req)) {
@@ -32,6 +28,23 @@ export async function GET(req: NextRequest) {
   ]);
 
   return NextResponse.json({
+    // ── STORAGE (business records) ──
+    // postgres = the permanent hosted database (orders, ratings,
+    // customers, settings, OTPs, notification logs all survive
+    // deployments + instance recycling). sqlite = ephemeral
+    // per-instance fallback until the hosted DB is connected.
+    storage: {
+      mode: usingPostgres() ? "postgres" : "sqlite",
+      durable: usingPostgres(),
+    },
+    // ── SESSIONS ──
+    session: {
+      // When false, session cookies are signed with a key derived
+      // from the admin passcode (works, but setting SESSION_SECRET
+      // in Vercel is the strongest setup).
+      secretConfigured: Boolean(process.env.SESSION_SECRET),
+    },
+    // ── INTEGRATIONS ──
     // Customer payments land here — the single most important light.
     upi: {
       configured: upiSource !== "default",
@@ -62,6 +75,10 @@ export async function GET(req: NextRequest) {
     // Order confirmation emails.
     email: {
       configured: Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS),
+    },
+    // Star ratings storage.
+    ratings: {
+      durable: usingPostgres() || ratingsDurableConfigured(),
     },
   });
 }

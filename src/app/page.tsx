@@ -23,7 +23,7 @@ import {
   User,
 } from "lucide-react";
 import { products as allProducts } from "@/lib/products";
-import { LiveRatingsProvider, RatingStars } from "@/components/live-ratings";
+import { LiveRatingsProvider, CardRatingStars } from "@/components/live-ratings";
 import { CartButton } from "@/components/cart-button";
 import { AddToCartButton } from "@/components/add-to-cart-button";
 import { AdminModal } from "@/components/admin-modal";
@@ -541,7 +541,9 @@ export default function Home() {
 
                 <div className="p-6 flex flex-col flex-1">
                   <div className="mb-3">
-                    <RatingStars slug={p.slug} />
+                    {/* Tappable stars directly on the card — customers
+                        can rate before opening the product page. */}
+                    <CardRatingStars slug={p.slug} />
                   </div>
                   <p className="text-sm text-[#2C2416]/70 leading-relaxed mb-4 min-h-[60px]">
                     {p.description}
