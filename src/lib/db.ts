@@ -28,21 +28,37 @@ function isPostgresUrl(url: string | undefined): boolean {
   return Boolean(url && (url.startsWith('postgres://') || url.startsWith('postgresql://')))
 }
 
+// Normalise a hosted-Postgres URL for Prisma's classic query engine:
+//  - channel_binding=require (Neon's default) -> prefer: some engines
+//    cannot negotiate channel binding and hard-fail on connect.
+//  - connect_timeout=15: Prisma defaults to 5s; a Neon scale-to-zero
+//    cold wake can exceed that on the first request after idle.
+//  - Deliberately NOT added: pgbouncer=true. Neon runs PgBouncer >=1.22
+//    with protocol-level prepared-statement support, and Prisma's v6
+//    docs recommend NOT setting it with PgBouncer >=1.21.
+function normalizePrismaUrl(url: string): string {
+  let u = url.replace(/([?&])channel_binding=require\b/g, "$1channel_binding=prefer")
+  if (!/(^|[?&])connect_timeout=/.test(u)) {
+    u += (u.includes("?") ? "&" : "?") + "connect_timeout=15"
+  }
+  return u
+}
+
 // Resolve the effective DATABASE_URL for BOTH generated clients
 // (each reads env("DATABASE_URL") at construction).
 function resolveDatabaseUrl(): string {
-  // Vercel Postgres injects POSTGRES_PRISMA_URL (pooled, Prisma-tuned).
-  // Plain DATABASE_URL is honoured when it is itself a Postgres URL.
-  const pgUrl =
-    process.env.POSTGRES_PRISMA_URL && isPostgresUrl(process.env.POSTGRES_PRISMA_URL)
+  // Neon's Vercel integration injects DATABASE_URL (pooled, PgBouncer).
+  // The legacy POSTGRES_PRISMA_URL is honoured only as a fallback.
+  const pgUrl = isPostgresUrl(process.env.DATABASE_URL)
+    ? process.env.DATABASE_URL
+    : isPostgresUrl(process.env.POSTGRES_PRISMA_URL)
       ? process.env.POSTGRES_PRISMA_URL
-      : isPostgresUrl(process.env.DATABASE_URL)
-        ? process.env.DATABASE_URL
-        : undefined
+      : undefined
 
   if (pgUrl) {
-    process.env.DATABASE_URL = pgUrl
-    return pgUrl
+    const url = normalizePrismaUrl(pgUrl)
+    process.env.DATABASE_URL = url
+    return url
   }
 
   // SQLite fallback: on Vercel serverless the filesystem is

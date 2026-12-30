@@ -63,3 +63,7 @@ tool-results/
 
 # prisma generated postgres client (regenerated on build)
 src/generated/
+
+# production data backups — contains customer PII, NEVER commit or push
+/backups/
+backups/
